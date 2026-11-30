@@ -18,7 +18,7 @@ export const MENU: MenuItem[] = [
   { to: '/my-trials', label: 'Пробники', icon: 'funnel', roles: ['trainer'], group: 'Клиенты' },
   { to: '/students', label: 'Ученики', icon: 'users', roles: [...OFFICE, 'trainer'], group: 'Клиенты' },
   { to: '/attendance', label: 'Посещаемость', icon: 'check', roles: [...OFFICE, 'trainer'], group: 'Занятия' },
-  { to: '/groups', label: 'Группы', icon: 'layers', roles: OFFICE, group: 'Занятия' },
+  { to: '/groups', label: 'Группы', icon: 'layers', roles: [...OFFICE, 'trainer'], group: 'Занятия' },
   { to: '/schedule', label: 'Расписание', icon: 'calendar', roles: [...OFFICE, 'trainer'], group: 'Занятия' },
   { to: '/shifts', label: 'Смены сотрудников', icon: 'clock', roles: OFFICE, group: 'Занятия' },
   { to: '/payments', label: 'Оплаты', icon: 'check', roles: OFFICE, group: 'Деньги' },

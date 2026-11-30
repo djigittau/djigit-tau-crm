@@ -210,7 +210,11 @@ export default function Groups() {
           </button>
         </div>
       )}
-      {view === 'trainers' && canEdit ? (
+      {me.role === 'trainer' ? (
+        <State loading={loading} error={error}>
+          <GroupsBrowse self={me.id} groups={(data?.groups ?? []).filter((g) => g.status === 'active')} />
+        </State>
+      ) : view === 'trainers' && canEdit ? (
         <State loading={loading} error={error}>
           <GroupsBrowse groups={(data?.groups ?? []).filter((g) => g.status === 'active')} />
         </State>

@@ -26,30 +26,35 @@ const slotText = (g: BrowseGroup) =>
   [...g.group_slots].sort((a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time)).map((x) => `${WEEKDAYS[x.weekday - 1]} ${x.start_time.slice(0, 5)}`).join(', ')
 const count = (g: BrowseGroup) => g.group_members.filter((m) => !m.left_at).length
 
-export default function GroupsBrowse({ groups }: { groups: BrowseGroup[] }) {
-  const [trainer, setTrainer] = useState<string | null>(null)
+// self — режим тренера: сразу его группы, без списка тренеров; без телефонов родителей и продаж.
+export default function GroupsBrowse({ groups, self }: { groups: BrowseGroup[]; self?: string }) {
+  const [trainer, setTrainer] = useState<string | null>(self ?? null)
   const [group, setGroup] = useState<BrowseGroup | null>(null)
   const { data: trainers, loading, error } = useTrainers()
   const groupsOf = (id: string) => groups.filter((g) => (id === NONE ? !g.group_trainers.length : g.group_trainers.some((t) => t.trainer_id === id)))
 
-  if (group) return <GroupView g={group} onBack={() => setGroup(null)} />
+  if (group) return <GroupView g={group} limited={!!self} onBack={() => setGroup(null)} />
 
   if (trainer) {
     const p = trainers?.find((t) => t.id === trainer)
     const list = groupsOf(trainer)
     return (
       <>
-        <button className="btn ghost sm" style={{ width: "fit-content" }} onClick={() => setTrainer(null)}>
-          ← Все тренеры
-        </button>
-        <section className="card" style={{ marginTop: 12 }}>
+        {!self && (
+          <button className="btn ghost sm" style={{ width: "fit-content" }} onClick={() => setTrainer(null)}>
+            ← Все тренеры
+          </button>
+        )}
+        <section className="card" style={{ marginTop: self ? 0 : 12 }}>
           {p ? (
             <>
               <StaffHead p={p} />
               <StaffProps p={p} />
             </>
-          ) : (
+          ) : trainer === NONE ? (
             <h2 style={{ margin: 0 }}>Группы без тренера</h2>
+          ) : (
+            <p className="muted">Загрузка…</p>
           )}
         </section>
         <h3 className="section-title">
@@ -115,11 +120,11 @@ export function TrainerTiles({ items, onPick }: { items: { id: string; p: Profil
 
 type Pupil = { id: string; full_name: string; birth_date: string | null; photo_path: string | null; status: string; parent: { full_name: string; phone: string } | null }
 
-function GroupView({ g, onBack }: { g: BrowseGroup; onBack: () => void }) {
+function GroupView({ g, onBack, limited }: { g: BrowseGroup; onBack: () => void; limited?: boolean }) {
   return (
     <>
       <button className="btn ghost sm" style={{ width: "fit-content" }} onClick={onBack}>
-        ← Группы тренера
+        ← {limited ? 'Мои группы' : 'Группы тренера'}
       </button>
       <section className="card" style={{ marginTop: 12 }}>
         <h2 style={{ margin: '0 0 4px' }}>{g.name}</h2>
@@ -131,13 +136,13 @@ function GroupView({ g, onBack }: { g: BrowseGroup; onBack: () => void }) {
           {g.capacity ? <span className="muted"> / {g.capacity}</span> : null} <small className="muted">учеников</small>
         </div>
       </section>
-      <GroupPupils groupId={g.id} />
+      <GroupPupils groupId={g.id} limited={limited} />
     </>
   )
 }
 
 // Ученики группы плитками; нажатие — профиль ученика окном (без перехода в «Ученики»).
-export function GroupPupils({ groupId }: { groupId: string }) {
+export function GroupPupils({ groupId, limited }: { groupId: string; limited?: boolean }) {
   const { data, loading, error } = useLoad(async () => {
     const m = must(await sb.from('group_members').select('student_id').eq('group_id', groupId).is('left_at', null)) as { student_id: string }[]
     if (!m.length) return [] as Pupil[]
@@ -148,7 +153,7 @@ export function GroupPupils({ groupId }: { groupId: string }) {
   const [open, setOpen] = useState<string | null>(null)
   return (
     <State loading={loading} error={error}>
-      {open && <StudentModal id={open} groupId={groupId} onClose={() => setOpen(null)} />}
+      {open && <StudentModal id={open} groupId={groupId} limited={limited} onClose={() => setOpen(null)} />}
       {data?.length ? (
         <div className="trial-grid">
           {data.map((s) => (
@@ -159,7 +164,7 @@ export function GroupPupils({ groupId }: { groupId: string }) {
                 <small className="muted block">
                   {s.birth_date ? years(age(s.birth_date)!) : 'возраст не указан'} · {STUDENT_STATUS[s.status]}
                 </small>
-                {s.parent && (
+                {s.parent && !limited && (
                   <small className="block">
                     {s.parent.full_name}, {s.parent.phone}
                   </small>
@@ -181,7 +186,7 @@ function PupilAvatar({ s }: { s: Pupil }) {
 }
 
 // Профиль ученика прямо в «Группах»: те же данные, что в «Учениках», и продажа абонемента.
-export function StudentModal({ id, groupId, onClose }: { id: string; groupId: string; onClose: () => void }) {
+export function StudentModal({ id, groupId, onClose, limited }: { id: string; groupId: string; onClose: () => void; limited?: boolean }) {
   const { data: s, reload } = useLoad(async () => must(await sb.from('students').select(STUDENT_SELECT).eq('id', id).single()) as unknown as StudentRow, [id])
   const [selling, setSelling] = useState(false)
   if (selling && s)
@@ -203,12 +208,14 @@ export function StudentModal({ id, groupId, onClose }: { id: string; groupId: st
       title="Карточка ученика"
       onClose={onClose}
       footer={
-        <button className="btn ghost" onClick={() => setSelling(true)} disabled={!s}>
-          Продать абонемент
-        </button>
+        !limited && (
+          <button className="btn ghost" onClick={() => setSelling(true)} disabled={!s}>
+            Продать абонемент
+          </button>
+        )
       }
     >
-      {s ? <StudentInfo s={s} canEdit showParent onPhoto={() => reload()} /> : <p className="muted">Загрузка…</p>}
+      {s ? <StudentInfo s={s} canEdit={!limited} showParent={!limited} onPhoto={() => reload()} /> : <p className="muted">Загрузка…</p>}
     </Modal>
   )
 }
