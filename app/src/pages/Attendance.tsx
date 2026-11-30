@@ -13,6 +13,7 @@ type Lesson = {
   status: 'scheduled' | 'completed' | 'cancelled'
   cancel_reason: string | null
   groups: { name: string } | null
+  branch: { name: string } | null
   trainer: { full_name: string } | null
 }
 type Status = 'present' | 'absent' | 'excused' | 'makeup'
@@ -33,7 +34,7 @@ export default function Attendance() {
     return must(
       await sb
         .from('lessons')
-        .select('id, group_id, branch_id, starts_at, duration_min, status, cancel_reason, groups(name), trainer:profiles!lessons_trainer_id_fkey(full_name)')
+        .select('id, group_id, branch_id, starts_at, duration_min, status, cancel_reason, groups(name), branch:branches(name), trainer:profiles!lessons_trainer_id_fkey(full_name)')
         .gte('starts_at', from)
         .lt('starts_at', to)
         .order('starts_at'),
@@ -63,7 +64,10 @@ export default function Attendance() {
             <div className="lesson-tabs">
               {lessons.data.map((l) => (
                 <button key={l.id} className={'lesson-tab' + (l.id === lesson?.id ? ' on' : '') + (l.status === 'cancelled' ? ' cancelled' : '')} onClick={() => setLessonId(l.id)}>
-                  <b>{hm(l.starts_at)}</b> {l.groups?.name}
+                  <b>
+                    {hm(l.starts_at)} · {l.branch?.name}
+                  </b>{' '}
+                  {l.groups?.name}
                   <small>{l.trainer?.full_name ?? ''}</small>
                 </button>
               ))}
@@ -136,7 +140,7 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
         <section className="card flush">
           <div className="board-head">
             <div>
-              <b>{lesson.groups?.name}</b> · {hm(lesson.starts_at)}, {lesson.duration_min} мин
+              <b>{lesson.groups?.name}</b> · {lesson.branch?.name} · {hm(lesson.starts_at)}, {lesson.duration_min} мин
             </div>
             <div className="muted">
               Отмечено {marked.length} из {data.roster.length} · присутствуют {present}
