@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { sb, normPhone } from '../lib/supabase'
+import { sb, normPhone, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, TZ } from '../lib/ui'
 import { loadBranches, loadGroups, TRIAL_STATUS, TRIAL_ORDER, toLocalInput, fromLocalInput } from '../lib/refs'
@@ -30,7 +30,7 @@ type Lead = {
   manager: { full_name: string } | null
   trial_events: { to_status: string | null; kind: string; done: boolean; due_at: string | null }[]
 }
-type Ev = { id: string; kind: string; from_status: string | null; to_status: string | null; text: string | null; due_at: string | null; done: boolean; created_at: string; author: { full_name: string } | null }
+type Ev = { id: string; kind: string; from_status: string | null; to_status: string | null; text: string | null; due_at: string | null; done: boolean; created_at: string; author: { full_name: string; role: Role } | null }
 
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) + '%' : '—')
 const monthStart = (shift = 0) => {
@@ -246,7 +246,7 @@ function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () => void;
   const { data, reload } = useLoad(async () => {
     const [lead, events, groups] = await Promise.all([
       sb.from('trial_leads').select('*, branch:branches(name), grp:groups(name), dance:dance_types(name), manager:profiles!trial_leads_manager_id_fkey(full_name), trial_events(to_status, kind, done, due_at)').eq('id', id).single().then(must),
-      sb.from('trial_events').select('id, kind, from_status, to_status, text, due_at, done, created_at, author:profiles!trial_events_author_id_fkey(full_name)').eq('trial_lead_id', id).order('created_at', { ascending: false }).then(must),
+      sb.from('trial_events').select('id, kind, from_status, to_status, text, due_at, done, created_at, author:profiles!trial_events_author_id_fkey(full_name, role)').eq('trial_lead_id', id).order('created_at', { ascending: false }).then(must),
       loadGroups(),
     ])
     const l = lead as unknown as Lead
@@ -411,7 +411,7 @@ function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () => void;
                     </label>
                   )}{' '}
                   {evText(e)}
-                  <small className="muted block">{e.author?.full_name ?? 'система'}</small>
+                  <small className="muted block">{e.author ? `${e.author.full_name} · ${ROLE_LABEL[e.author.role]}` : 'система'}</small>
                 </td>
               </tr>
             ))}

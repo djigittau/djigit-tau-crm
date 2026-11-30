@@ -406,3 +406,7 @@ a.btn { text-decoration: none; }
 .person-tile { display: flex; gap: 14px; align-items: center; }
 .tile-num { font-size: 22px; font-weight: 700; margin-top: 6px; }
 .ok-text { color: var(--ok); }
+
+/* История и комментарии пробника */
+.notes { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.notes li { border-left: 2px solid var(--line); padding-left: 10px; font-size: 13px; }
