@@ -47,7 +47,7 @@ export default function Students() {
   const canEdit = me.role !== 'trainer'
   const [q, setQ] = useState('')
   const [f, setF] = useState({ branch: '', group: '', status: 'active' })
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const [editing, setEditing] = useState<Row | 'new' | null>(null)
   const [card, setCard] = useState<Row | null>(null)
   const [selling, setSelling] = useState<Row | null>(null)
   const [params, setParams] = useSearchParams()
@@ -80,73 +80,11 @@ export default function Students() {
     return t.includes(q.toLowerCase()) || (normPhone(q).length > 3 && normPhone(s.parent?.phone ?? '').includes(normPhone(q)))
   })
 
-  function open(r?: Row) {
-    const b = r?.branch_id ?? (data?.branches.length === 1 ? data.branches[0].id : '')
-    setDraft({
-      id: r?.id,
-      full_name: r?.full_name ?? '',
-      birth_date: r?.birth_date ?? '',
-      gender: r?.gender ?? '',
-      branch_id: b,
-      group_id: r ? currentGroup(r)?.group_id ?? '' : '',
-      dance: r?.dance?.name ?? '',
-      start_date: r?.start_date ?? today(),
-      status: r?.status ?? 'active',
-      comment: r?.comment ?? '',
-      parent_name: r?.parent?.full_name ?? '',
-      parent_phone: r?.parent?.phone ?? '',
-    })
-  }
-
-  // Подставить имя, если родитель с таким телефоном уже есть среди видимых.
-  async function lookupParent(phone: string) {
-    if (!draft || normPhone(phone).length < 11 || draft.parent_name) return
-    const r = await sb.from('parents').select('full_name').eq('phone_norm', normPhone(phone)).maybeSingle()
-    const name = r.data?.full_name
-    if (name) setDraft((d) => d && { ...d, parent_name: name })
-  }
-
-  async function save() {
-    if (!draft) return
-    const ok = await act(async () => {
-      if (!draft.full_name.trim()) throw new Error('Введите ФИО ученика')
-      if (!draft.branch_id) throw new Error('Выберите филиал')
-      let parent_id: string | null = null
-      if (draft.parent_phone.trim()) parent_id = must(await sb.rpc('find_or_create_parent', { p_name: draft.parent_name, p_phone: draft.parent_phone, p_branch: draft.branch_id })) as string
-      const row = {
-        full_name: draft.full_name.trim(),
-        birth_date: draft.birth_date || null,
-        gender: draft.gender || null,
-        branch_id: draft.branch_id,
-        dance_type_id: await danceId(draft.dance),
-        start_date: draft.start_date || null,
-        status: draft.status,
-        comment: draft.comment.trim() || null,
-        parent_id,
-      }
-      let id = draft.id
-      if (id) must(await sb.from('students').update(row).eq('id', id))
-      else {
-        id = (must(await sb.from('students').insert(row).select('id').single()) as { id: string }).id
-        const saved = id
-        setDraft((d) => d && { ...d, id: saved }) // ученик уже сохранён: повторное «Сохранить» не создаст дубль
-      }
-      const old = data!.students.find((s) => s.id === draft.id)
-      const before = old ? currentGroup(old)?.group_id ?? '' : ''
-      if (draft.group_id !== before) must(await sb.rpc('move_student_group', { p_student: id, p_group: draft.group_id || null }))
-    }, 'Ученик сохранён')
-    if (ok) {
-      setDraft(null)
-      setCard(null)
-      reload()
-    }
-  }
-
   return (
     <>
       <PageHead title={me.role === 'trainer' ? 'Мои ученики' : 'Ученики'} sub={data ? `Найдено: ${list.length}` : undefined}>
         {canEdit && (
-          <button className="btn" onClick={() => open()}>
+          <button className="btn" onClick={() => setEditing('new')}>
             <Icon name="plus" /> Добавить ученика
           </button>
         )}
@@ -245,7 +183,7 @@ export default function Students() {
                 <button className="btn ghost" onClick={() => setSelling(card)}>
                   Продать абонемент
                 </button>
-                <button className="btn" onClick={() => open(card)}>
+                <button className="btn" onClick={() => setEditing(card)}>
                   <Icon name="edit" /> Изменить
                 </button>
               </>
@@ -279,87 +217,163 @@ export default function Students() {
         />
       )}
 
-      {draft && (
-        <Modal
-          title={draft.id ? 'Изменить ученика' : 'Новый ученик'}
-          onClose={() => setDraft(null)}
-          footer={
-            <>
-              <button className="btn ghost" onClick={() => setDraft(null)}>
-                Отмена
-              </button>
-              <button className="btn" onClick={save}>
-                Сохранить
-              </button>
-            </>
-          }
-        >
-          <div className="form-grid">
-            <Field label="ФИО ученика *" full>
-              <input autoFocus value={draft.full_name} onChange={(e) => setDraft({ ...draft, full_name: e.target.value })} />
-            </Field>
-            <Field label="Дата рождения">
-              <input type="date" value={draft.birth_date} onChange={(e) => setDraft({ ...draft, birth_date: e.target.value })} />
-            </Field>
-            <Field label="Пол">
-              <select value={draft.gender} onChange={(e) => setDraft({ ...draft, gender: e.target.value })}>
-                <option value="">—</option>
-                <option value="male">Мальчик</option>
-                <option value="female">Девочка</option>
-              </select>
-            </Field>
-            <Field label="Телефон родителя" hint="Если родитель уже есть в базе — ученик привяжется к нему">
-              <input value={draft.parent_phone} inputMode="tel" placeholder="+7 700 000 00 00" onChange={(e) => setDraft({ ...draft, parent_phone: e.target.value })} onBlur={(e) => lookupParent(e.target.value)} />
-            </Field>
-            <Field label="ФИО родителя" hint="Если изменить — ФИО обновится у родителя">
-              <input value={draft.parent_name} onChange={(e) => setDraft({ ...draft, parent_name: e.target.value })} />
-            </Field>
-            <Field label="Филиал *">
-              <select value={draft.branch_id} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value, group_id: '' })} disabled={!!draft.id}>
-                <option value="">—</option>
-                {data?.branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Группа" hint={draft.id ? 'При смене группы история перехода сохранится' : undefined}>
-              <select value={draft.group_id} onChange={(e) => setDraft({ ...draft, group_id: e.target.value })}>
-                <option value="">без группы</option>
-                {data?.groups.filter((g) => g.branch_id === draft.branch_id).map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Направление">
-              <DanceInput dances={data?.dances ?? []} value={draft.dance} onChange={(v) => setDraft({ ...draft, dance: v })} />
-            </Field>
-            <Field label="Дата начала обучения">
-              <input type="date" value={draft.start_date} onChange={(e) => setDraft({ ...draft, start_date: e.target.value })} />
-            </Field>
-            <Field label="Статус">
-              <select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
-                {Object.entries(STUDENT_STATUS).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Комментарий" full>
-              <textarea value={draft.comment} onChange={(e) => setDraft({ ...draft, comment: e.target.value })} />
-            </Field>
-          </div>
-        </Modal>
+      {editing && (
+        <StudentForm
+          row={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            setCard(null)
+            reload()
+          }}
+        />
       )}
     </>
   )
 }
 
-const ATT: Record<string, string> = { present: 'Был', absent: 'Не был', excused: 'Уважительная', makeup: 'Отработка' }
+// Форма «Новый ученик» / «Изменить ученика»: в «Учениках» и в профиле ученика из «Групп», «Расписания», «Оплат».
+export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: () => void; onSaved: () => void }) {
+  const { data } = useLoad(async () => {
+    const [branches, groups, dances] = await Promise.all([loadBranches(), loadGroups(), loadDances()])
+    return { branches, groups, dances }
+  }, [])
+  const [draft, setDraft] = useState<Draft>({
+    id: r?.id,
+    full_name: r?.full_name ?? '',
+    birth_date: r?.birth_date ?? '',
+    gender: r?.gender ?? '',
+    branch_id: r?.branch_id ?? '',
+    group_id: r ? currentGroup(r)?.group_id ?? '' : '',
+    dance: r?.dance?.name ?? '',
+    start_date: r?.start_date ?? today(),
+    status: r?.status ?? 'active',
+    comment: r?.comment ?? '',
+    parent_name: r?.parent?.full_name ?? '',
+    parent_phone: r?.parent?.phone ?? '',
+  })
+  // Один филиал — подставить его сразу.
+  useEffect(() => {
+    if (data?.branches.length === 1 && !draft.branch_id) setDraft((d) => ({ ...d, branch_id: data.branches[0].id }))
+  }, [data]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Подставить имя, если родитель с таким телефоном уже есть среди видимых.
+  async function lookupParent(phone: string) {
+    if (normPhone(phone).length < 11 || draft.parent_name) return
+    const res = await sb.from('parents').select('full_name').eq('phone_norm', normPhone(phone)).maybeSingle()
+    const name = res.data?.full_name
+    if (name) setDraft((d) => ({ ...d, parent_name: name }))
+  }
+
+  async function save() {
+    const ok = await act(async () => {
+      if (!draft.full_name.trim()) throw new Error('Введите ФИО ученика')
+      if (!draft.branch_id) throw new Error('Выберите филиал')
+      let parent_id: string | null = null
+      if (draft.parent_phone.trim()) parent_id = must(await sb.rpc('find_or_create_parent', { p_name: draft.parent_name, p_phone: draft.parent_phone, p_branch: draft.branch_id })) as string
+      const row = {
+        full_name: draft.full_name.trim(),
+        birth_date: draft.birth_date || null,
+        gender: draft.gender || null,
+        branch_id: draft.branch_id,
+        dance_type_id: await danceId(draft.dance),
+        start_date: draft.start_date || null,
+        status: draft.status,
+        comment: draft.comment.trim() || null,
+        parent_id,
+      }
+      let id = draft.id
+      if (id) must(await sb.from('students').update(row).eq('id', id))
+      else {
+        id = (must(await sb.from('students').insert(row).select('id').single()) as { id: string }).id
+        const saved = id
+        setDraft((d) => ({ ...d, id: saved })) // ученик уже сохранён: повторное «Сохранить» не создаст дубль
+      }
+      const before = r ? currentGroup(r)?.group_id ?? '' : ''
+      if (draft.group_id !== before) must(await sb.rpc('move_student_group', { p_student: id, p_group: draft.group_id || null }))
+    }, 'Ученик сохранён')
+    if (ok) onSaved()
+  }
+
+  return (
+    <Modal
+      title={draft.id ? 'Изменить ученика' : 'Новый ученик'}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn ghost" onClick={onClose}>
+            Отмена
+          </button>
+          <button className="btn" onClick={save}>
+            Сохранить
+          </button>
+        </>
+      }
+    >
+      <div className="form-grid">
+        <Field label="ФИО ученика *" full>
+          <input autoFocus value={draft.full_name} onChange={(e) => setDraft({ ...draft, full_name: e.target.value })} />
+        </Field>
+        <Field label="Дата рождения">
+          <input type="date" value={draft.birth_date} onChange={(e) => setDraft({ ...draft, birth_date: e.target.value })} />
+        </Field>
+        <Field label="Пол">
+          <select value={draft.gender} onChange={(e) => setDraft({ ...draft, gender: e.target.value })}>
+            <option value="">—</option>
+            <option value="male">Мальчик</option>
+            <option value="female">Девочка</option>
+          </select>
+        </Field>
+        <Field label="Телефон родителя" hint="Если родитель уже есть в базе — ученик привяжется к нему">
+          <input value={draft.parent_phone} inputMode="tel" placeholder="+7 700 000 00 00" onChange={(e) => setDraft({ ...draft, parent_phone: e.target.value })} onBlur={(e) => lookupParent(e.target.value)} />
+        </Field>
+        <Field label="ФИО родителя" hint="Если изменить — ФИО обновится у родителя">
+          <input value={draft.parent_name} onChange={(e) => setDraft({ ...draft, parent_name: e.target.value })} />
+        </Field>
+        <Field label="Филиал *">
+          <select value={draft.branch_id} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value, group_id: '' })} disabled={!!draft.id}>
+            <option value="">—</option>
+            {data?.branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Группа" hint={draft.id ? 'При смене группы история перехода сохранится' : undefined}>
+          <select value={draft.group_id} onChange={(e) => setDraft({ ...draft, group_id: e.target.value })}>
+            <option value="">без группы</option>
+            {data?.groups.filter((g) => g.branch_id === draft.branch_id).map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Направление">
+          <DanceInput dances={data?.dances ?? []} value={draft.dance} onChange={(v) => setDraft({ ...draft, dance: v })} />
+        </Field>
+        <Field label="Дата начала обучения">
+          <input type="date" value={draft.start_date} onChange={(e) => setDraft({ ...draft, start_date: e.target.value })} />
+        </Field>
+        <Field label="Статус">
+          <select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
+            {Object.entries(STUDENT_STATUS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Комментарий" full>
+          <textarea value={draft.comment} onChange={(e) => setDraft({ ...draft, comment: e.target.value })} />
+        </Field>
+      </div>
+    </Modal>
+  )
+}
+
+const ATT: Record<string, string> ={ present: 'Был', absent: 'Не был', excused: 'Уважительная', makeup: 'Отработка' }
 
 // Последние 20 отметок ученика.
 function AttendanceHistory({ studentId }: { studentId: string }) {

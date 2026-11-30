@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { sb, type Profile } from '../lib/supabase'
-import { useLoad, must, State, Empty, Modal, initials, tenure, years } from '../lib/ui'
+import { useLoad, must, State, Empty, Modal, Icon, initials, tenure, years } from '../lib/ui'
 import { studentPhotoUrl } from '../lib/photo'
 import { age, STUDENT_STATUS, WEEKDAYS } from '../lib/refs'
 import { StaffHead, StaffProps } from './StaffCard'
-import { StudentInfo, STUDENT_SELECT, type StudentRow } from './Students'
+import { StudentInfo, StudentForm, STUDENT_SELECT, type StudentRow } from './Students'
 import SaleModal from './SaleModal'
 
 // Группы «по тренерам»: тренеры → группы тренера → ученики группы → профиль ученика (в «Учениках»).
@@ -185,10 +185,22 @@ function PupilAvatar({ s }: { s: Pupil }) {
   return <span className="avatar xl">{url ? <img src={url} alt="" /> : initials(s.full_name)}</span>
 }
 
-// Профиль ученика прямо в «Группах»: те же данные, что в «Учениках», и продажа абонемента.
+// Профиль ученика прямо в «Группах»: те же данные, что в «Учениках», продажа абонемента и «Изменить».
 export function StudentModal({ id, groupId, onClose, limited }: { id: string; groupId: string; onClose: () => void; limited?: boolean }) {
   const { data: s, reload } = useLoad(async () => must(await sb.from('students').select(STUDENT_SELECT).eq('id', id).single()) as unknown as StudentRow, [id])
   const [selling, setSelling] = useState(false)
+  const [editing, setEditing] = useState(false)
+  if (editing && s)
+    return (
+      <StudentForm
+        row={s}
+        onClose={() => setEditing(false)}
+        onSaved={() => {
+          setEditing(false)
+          reload()
+        }}
+      />
+    )
   if (selling && s)
     return (
       <SaleModal
@@ -209,9 +221,14 @@ export function StudentModal({ id, groupId, onClose, limited }: { id: string; gr
       onClose={onClose}
       footer={
         !limited && (
-          <button className="btn ghost" onClick={() => setSelling(true)} disabled={!s}>
-            Продать абонемент
-          </button>
+          <>
+            <button className="btn ghost" onClick={() => setSelling(true)} disabled={!s}>
+              Продать абонемент
+            </button>
+            <button className="btn" onClick={() => setEditing(true)} disabled={!s}>
+              <Icon name="edit" /> Изменить
+            </button>
+          </>
         )
       }
     >
