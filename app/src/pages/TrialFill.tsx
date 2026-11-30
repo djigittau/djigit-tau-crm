@@ -6,11 +6,28 @@ import { danceId, loadBranches, loadDances, loadGroups, SOURCES, TRIAL_STATUS, f
 import { DanceInput } from '../lib/DanceInput'
 import { TrainerPick } from './TrainerPick'
 
-const blank = { parent_name: '', phone: '', child_name: '', child_birth_date: '', branch_id: '', dance: '', group_id: '', trainer_id: '', trial_at: '', source: 'Instagram', comment: '' }
+const blank = { parent_name: '', phone: '', child_name: '', child_birth_date: '', branch_id: '', dance: '', group_id: '', trainer_id: '', manager_id: '', trial_at: '', source: 'Instagram', comment: '' }
+
+// Ответственный за пробник — сотрудник отдела продаж.
+export function SalesPick({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { data } = useLoad(async () => must(await sb.from('profiles').select('id, full_name').eq('role', 'sales').eq('status', 'active').order('full_name')) as { id: string; full_name: string }[], [])
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">— не выбран —</option>
+      {data?.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.full_name}
+        </option>
+      ))}
+    </select>
+  )
+}
 
 // Форма записи на пробное. Родитель без дублей: база находит его по телефону (триггер trial_before).
 export function TrialForm({ onSaved }: { onSaved: () => void }) {
-  const [f, setF] = useState(blank)
+  const me = useMe()
+  const mineDefault = me.role === 'sales' ? me.id : '' // продажник по умолчанию ответственный сам
+  const [f, setF] = useState({ ...blank, manager_id: mineDefault })
   const [busy, setBusy] = useState(false)
   const [same, setSame] = useState<{ child_name: string; status: string; created_at: string }[]>([])
   const refs = useLoad(async () => {
@@ -45,6 +62,7 @@ export function TrialForm({ onSaved }: { onSaved: () => void }) {
           dance_type_id: await danceId(f.dance),
           group_id: f.group_id || null,
           trainer_id: f.trainer_id || null,
+          manager_id: f.manager_id || null,
           trial_at: fromLocalInput(f.trial_at),
           status: f.trial_at ? 'booked' : 'new',
           source: f.source,
@@ -54,7 +72,7 @@ export function TrialForm({ onSaved }: { onSaved: () => void }) {
     }, 'Заявка сохранена')
     setBusy(false)
     if (ok) {
-      setF({ ...blank, branch_id: refs.data?.branches.length === 1 ? refs.data.branches[0].id : '' })
+      setF({ ...blank, manager_id: mineDefault, branch_id: refs.data?.branches.length === 1 ? refs.data.branches[0].id : '' })
       setSame([])
       onSaved()
     }
@@ -105,6 +123,9 @@ export function TrialForm({ onSaved }: { onSaved: () => void }) {
       </Field>
       <Field label="Тренер" hint="Тренер увидит пробник у себя в разделе «Пробники»">
         <TrainerPick branch={f.branch_id} group={f.group_id} value={f.trainer_id} onChange={(v) => setF((x) => ({ ...x, trainer_id: v }))} />
+      </Field>
+      <Field label="Ответственный (отдел продаж)">
+        <SalesPick value={f.manager_id} onChange={(v) => setF({ ...f, manager_id: v })} />
       </Field>
       <Field label="Дата и время пробного" hint="Если указать — статус «Записан на пробное»">
         <input type="datetime-local" value={f.trial_at} onChange={(e) => setF({ ...f, trial_at: e.target.value })} />

@@ -3,7 +3,7 @@ import { sb, normPhone, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, TZ } from '../lib/ui'
 import { loadBranches, loadGroups, TRIAL_STATUS, TRIAL_ORDER, toLocalInput, fromLocalInput } from '../lib/refs'
-import { TrialForm } from './TrialFill'
+import { TrialForm, SalesPick } from './TrialFill'
 import { TrainerPick } from './TrainerPick'
 import SaleModal from './SaleModal'
 
@@ -111,8 +111,8 @@ export default function Trials() {
           </select>
         )}
         {managers.size > 1 && (
-          <select value={f.manager} onChange={(e) => setF({ ...f, manager: e.target.value })} aria-label="Менеджер">
-            <option value="">Все менеджеры</option>
+          <select value={f.manager} onChange={(e) => setF({ ...f, manager: e.target.value })} aria-label="Ответственный">
+            <option value="">Все ответственные</option>
             {[...managers].map(([id, n]) => (
               <option key={id} value={id}>
                 {n}
@@ -171,7 +171,7 @@ export default function Trials() {
 
         {all.total > 0 && (
           <div className="grid-2">
-            <ConvTable title="Конверсия по менеджерам" rows={by((l) => l.manager?.full_name ?? 'Без менеджера')} />
+            <ConvTable title="Конверсия по ответственным" rows={by((l) => l.manager?.full_name ?? 'Без ответственного')} />
             <ConvTable title="Конверсия по филиалам" rows={by((l) => l.branch?.name ?? 'Без филиала')} />
             {reasons.size > 0 && (
               <section className="card">
@@ -239,7 +239,7 @@ function ConvTable({ title, rows }: { title: string; rows: { k: string; total: n
 
 function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const me = useMe()
-  const [edit, setEdit] = useState<{ status: string; refusal_reason: string; result: string; trial_at: string; group_id: string; trainer_id: string } | null>(null)
+  const [edit, setEdit] = useState<{ status: string; refusal_reason: string; result: string; trial_at: string; group_id: string; trainer_id: string; manager_id: string } | null>(null)
   const [note, setNote] = useState('')
   const [task, setTask] = useState({ text: '', due: '' })
   const [selling, setSelling] = useState(false)
@@ -250,7 +250,7 @@ function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () => void;
       loadGroups(),
     ])
     const l = lead as unknown as Lead
-    setEdit({ status: l.status, refusal_reason: l.refusal_reason ?? '', result: l.result ?? '', trial_at: toLocalInput(l.trial_at), group_id: l.group_id ?? '', trainer_id: l.trainer_id ?? '' })
+    setEdit({ status: l.status, refusal_reason: l.refusal_reason ?? '', result: l.result ?? '', trial_at: toLocalInput(l.trial_at), group_id: l.group_id ?? '', trainer_id: l.trainer_id ?? '', manager_id: l.manager_id ?? '' })
     return { lead: l, events: events as unknown as Ev[], groups }
   }, [id])
 
@@ -276,6 +276,7 @@ function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () => void;
               trial_at: fromLocalInput(edit.trial_at),
               group_id: edit.group_id || null,
               trainer_id: edit.trainer_id || null,
+              manager_id: edit.manager_id || null,
             })
             .eq('id', id),
         )
@@ -329,8 +330,6 @@ function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () => void;
         <dd>{l.dance?.name ?? '—'}</dd>
         <dt>Источник</dt>
         <dd>{l.source ?? '—'}</dd>
-        <dt>Менеджер</dt>
-        <dd>{l.manager?.full_name ?? '—'}</dd>
         <dt>Создана</dt>
         <dd>{fmtDateTime(l.created_at)}</dd>
         <dt>Комментарий</dt>
@@ -361,6 +360,9 @@ function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () => void;
         </Field>
         <Field label="Тренер" hint="Тренер увидит пробник у себя в разделе «Пробники»">
           <TrainerPick branch={l.branch_id ?? ''} group={edit.group_id} value={edit.trainer_id} onChange={(v) => setEdit((x) => x && { ...x, trainer_id: v })} />
+        </Field>
+        <Field label="Ответственный (отдел продаж)">
+          <SalesPick value={edit.manager_id} onChange={(v) => setEdit((x) => x && { ...x, manager_id: v })} />
         </Field>
         {edit.status === 'refused' && (
           <Field label="Причина отказа *">
