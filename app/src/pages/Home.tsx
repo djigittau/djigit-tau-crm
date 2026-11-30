@@ -39,10 +39,10 @@ export default function Home() {
       <State loading={loading} error={error}>
         {data && (
           <div className="kpis">
-            <Kpi label="Филиалы" value={data.branches} />
-            <Kpi label="Сотрудники" value={data.staff} />
-            <Kpi label="Активные ученики" value={data.students} />
-            <Kpi label="Активные группы" value={data.groups} />
+            <Kpi label="Филиалы" value={data.branches} to="/branches" />
+            <Kpi label="Сотрудники" value={data.staff} to="/employees" />
+            <Kpi label="Активные ученики" value={data.students} to="/students" />
+            <Kpi label="Активные группы" value={data.groups} to="/groups" />
           </div>
         )}
       </State>
@@ -78,12 +78,14 @@ export default function Home() {
   )
 }
 
-function Kpi({ label, value }: { label: string; value: number }) {
+// Плитка-ссылка: нажатие открывает раздел (Главная — только директор и управляющий, им доступны все четыре).
+function Kpi({ label, value, to }: { label: string; value: number; to: string }) {
   return (
-    <div className="card kpi">
+    <Link className="card kpi tile" to={to}>
       <span>{label}</span>
       <b>{value.toLocaleString('ru-RU')}</b>
-    </div>
+      <small className="muted">открыть ›</small>
+    </Link>
   )
 }
 
