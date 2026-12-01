@@ -14,7 +14,7 @@ const addDays = (s: string, n: number) => {
   d.setUTCDate(d.getUTCDate() + n)
   return d.toISOString().slice(0, 10)
 }
-function range(p: string, from: string, to: string) {
+export function range(p: string, from: string, to: string) {
   const t = day(new Date())
   const [y, m] = t.split('-').map(Number)
   const q0 = `${y}-${String(Math.floor((m - 1) / 3) * 3 + 1).padStart(2, '0')}-01`

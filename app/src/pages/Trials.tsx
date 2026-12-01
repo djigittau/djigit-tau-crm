@@ -6,6 +6,7 @@ import { loadBranches, loadGroups, TRIAL_STATUS, TRIAL_ORDER, toLocalInput, from
 import { TrialForm, SalesPick } from './TrialFill'
 import { TrainerPick } from './TrainerPick'
 import SaleModal from './SaleModal'
+import { range } from './Analytics'
 
 type Lead = {
   id: string
@@ -42,6 +43,8 @@ const monthStart = (shift = 0) => {
 export default function Trials() {
   const me = useMe()
   const [period, setPeriod] = useState('month')
+  const [dates, setDates] = useState({ from: '', to: '' })
+  const R = range(period === 'prev' || period === 'all' ? 'month' : period, dates.from, dates.to) // prev и all считаются ниже отдельно
   const [f, setF] = useState({ branch: '', manager: '', q: '' })
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
@@ -51,11 +54,11 @@ export default function Trials() {
       .from('trial_leads')
       .select('*, branch:branches(name), grp:groups(name), dance:dance_types(name), manager:profiles!trial_leads_manager_id_fkey(full_name), trial_events(to_status, kind, done, due_at)')
       .order('created_at', { ascending: false })
-    if (period === 'month') q = q.gte('created_at', new Date(monthStart()).toISOString())
     if (period === 'prev') q = q.gte('created_at', new Date(monthStart(-1)).toISOString()).lt('created_at', new Date(monthStart()).toISOString())
+    else if (period !== 'all') q = q.gte('created_at', R.t0).lt('created_at', R.t1)
     const [leads, branches] = await Promise.all([q.then(must), loadBranches()])
     return { leads: leads as unknown as Lead[], branches }
-  }, [period])
+  }, [period, R.t0, R.t1])
 
   const leads = (data?.leads ?? []).filter(
     (l) =>
@@ -96,10 +99,20 @@ export default function Trials() {
           <input placeholder="Ребёнок, родитель, телефон" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} aria-label="Поиск" />
         </div>
         <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Период">
+          <option value="today">Сегодня</option>
+          <option value="yesterday">Вчера</option>
+          <option value="week">Эта неделя</option>
           <option value="month">Этот месяц</option>
           <option value="prev">Прошлый месяц</option>
+          <option value="custom">По датам…</option>
           <option value="all">Всё время</option>
         </select>
+        {period === 'custom' && (
+          <>
+            <input type="date" value={dates.from} onChange={(e) => setDates({ ...dates, from: e.target.value })} aria-label="С даты" style={{ width: 'auto' }} />
+            <input type="date" value={dates.to} onChange={(e) => setDates({ ...dates, to: e.target.value })} aria-label="По дату" style={{ width: 'auto' }} />
+          </>
+        )}
         {(data?.branches.length ?? 0) > 1 && (
           <select value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })} aria-label="Филиал">
             <option value="">Все филиалы</option>
