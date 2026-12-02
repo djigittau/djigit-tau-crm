@@ -8,11 +8,12 @@ import { TrainerPick } from './TrainerPick'
 
 const blank = { parent_name: '', phone: '', child_name: '', child_birth_date: '', branch_id: '', dance: '', group_id: '', trainer_id: '', manager_id: '', trial_at: '', source: 'Instagram', comment: '' }
 
-// Ответственный за пробник — сотрудник отдела продаж.
+// Ответственный за пробник — сотрудник отдела продаж. Продажник видит только своих пробников (база, 0025), поэтому у него поле закреплено на нём.
 export function SalesPick({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const me = useMe()
   const { data } = useLoad(async () => must(await sb.from('profiles').select('id, full_name').eq('role', 'sales').eq('status', 'active').order('full_name')) as { id: string; full_name: string }[], [])
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={me.role === 'sales'}>
       <option value="">— не выбран —</option>
       {data?.map((p) => (
         <option key={p.id} value={p.id}>
@@ -29,7 +30,7 @@ export function TrialForm({ onSaved }: { onSaved: () => void }) {
   const mineDefault = me.role === 'sales' ? me.id : '' // продажник по умолчанию ответственный сам
   const [f, setF] = useState({ ...blank, manager_id: mineDefault })
   const [busy, setBusy] = useState(false)
-  const [same, setSame] = useState<{ child_name: string; status: string; created_at: string }[]>([])
+  const [same, setSame] = useState<{ child_name: string; status: string; created_at: string; manager: string | null }[]>([])
   const refs = useLoad(async () => {
     const [branches, dances, groups] = await Promise.all([loadBranches(), loadDances(), loadGroups()])
     if (branches.length === 1) setF((x) => ({ ...x, branch_id: branches[0].id }))
@@ -38,8 +39,9 @@ export function TrialForm({ onSaved }: { onSaved: () => void }) {
 
   async function checkPhone(p: string) {
     if (normPhone(p).length < 11) return setSame([])
-    const r = await sb.from('trial_leads').select('child_name, status, created_at, parents!inner(phone_norm)').eq('parents.phone_norm', normPhone(p)).order('created_at', { ascending: false })
-    setSame((r.data as unknown as typeof same) ?? [])
+    // Дубли ищет база: видно и заявки коллег (кто ответственный), но открыть чужую заявку нельзя.
+    const r = await sb.rpc('trial_phone_dupes', { p_phone: p })
+    setSame((r.data as typeof same) ?? [])
     const par = await sb.from('parents').select('full_name').eq('phone_norm', normPhone(p)).maybeSingle()
     const name = par.data?.full_name
     if (name) setF((x) => (x.parent_name ? x : { ...x, parent_name: name }))
@@ -89,7 +91,7 @@ export function TrialForm({ onSaved }: { onSaved: () => void }) {
       </Field>
       {same.length > 0 && (
         <div className="alert full">
-          С этого номера уже есть заявки: {same.map((s) => `${s.child_name} — ${TRIAL_STATUS[s.status]}`).join('; ')}. Новая заявка привяжется к тому же родителю.
+          С этого номера уже есть заявки: {same.map((s) => `${s.child_name} — ${TRIAL_STATUS[s.status]}${s.manager ? ` (ответственный: ${s.manager})` : ''}`).join('; ')}. Новая заявка привяжется к тому же родителю.
         </div>
       )}
       <Field label="Имя ребёнка *">
