@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { sb, normPhone, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, TZ } from '../lib/ui'
+import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, money, TZ } from '../lib/ui'
 import { loadBranches, loadGroups, TRIAL_STATUS, TRIAL_ORDER, toLocalInput, fromLocalInput } from '../lib/refs'
 import { TrialForm, SalesPick } from './TrialFill'
 import { TrainerPick } from './TrainerPick'
 import SaleModal from './SaleModal'
 import { range } from './Analytics'
+import { TrainerTiles } from './GroupsBrowse'
+import { StaffHead, StaffProps } from './StaffCard'
+import type { Profile } from '../lib/supabase'
 
 type Lead = {
   id: string
@@ -48,6 +51,11 @@ export default function Trials() {
   const [f, setF] = useState({ branch: '', manager: '', q: '' })
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
+  const office = me.role !== 'sales'
+  const [view, setView] = useState<'board' | 'people'>('board')
+  const [person, setPerson] = useState<string | null>(null)
+  // Границы периода для оплат продажника (null — всё время).
+  const bounds: [string, string] | null = period === 'all' ? null : period === 'prev' ? [new Date(monthStart(-1)).toISOString(), new Date(monthStart()).toISOString()] : [R.t0, R.t1]
 
   const { data, loading, error, reload } = useLoad(async () => {
     let q = sb
@@ -134,6 +142,25 @@ export default function Trials() {
           </select>
         )}
       </div>
+      {office && (
+        <div className="seg" role="tablist" style={{ marginBottom: 12 }}>
+          <button className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}>
+            Доска
+          </button>
+          <button className={view === 'people' ? 'on' : ''} onClick={() => { setView('people'); setPerson(null) }}>
+            По сотрудникам
+          </button>
+        </div>
+      )}
+      {office && view === 'people' ? (
+        <State loading={loading} error={error}>
+          {person ? (
+            <SalesPerson id={person} leads={leads.filter((l) => l.manager_id === person)} stats={stats} bounds={bounds} onBack={() => setPerson(null)} onOpen={setOpenId} />
+          ) : (
+            <SalesTiles leads={leads} stats={stats} onPick={setPerson} />
+          )}
+        </State>
+      ) : (
       <State loading={loading} error={error}>
         <div className="kpis">
           <div className="card kpi">
@@ -204,6 +231,7 @@ export default function Trials() {
           </div>
         )}
       </State>
+      )}
 
       {adding && (
         <Modal title="Новая заявка на пробное" onClose={() => setAdding(false)}>
@@ -216,6 +244,103 @@ export default function Trials() {
         </Modal>
       )}
       {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
+    </>
+  )
+}
+
+type Stats = { total: number; booked: number; attended: number; bought: number }
+
+function Kpis({ s }: { s: Stats }) {
+  return (
+    <div className="kpis">
+      <div className="card kpi"><span>Заявок</span><b>{s.total}</b></div>
+      <div className="card kpi"><span>Записано на пробное</span><b>{s.booked}</b></div>
+      <div className="card kpi"><span>Пробное проведено</span><b>{s.attended}</b></div>
+      <div className="card kpi"><span>Купили абонемент</span><b>{s.bought}</b></div>
+      <div className="card kpi"><span>Конверсия в покупку</span><b>{pct(s.bought, s.total)}</b></div>
+    </div>
+  )
+}
+
+const useSalesStaff = () => useLoad(async () => must(await sb.from('profiles').select('*').eq('role', 'sales').order('full_name')) as Profile[], [])
+
+// Плитки отдела продаж: фото, имя и сводка за выбранный период.
+function SalesTiles({ leads, stats, onPick }: { leads: Lead[]; stats: (l: Lead[]) => Stats; onPick: (id: string) => void }) {
+  const { data, loading, error } = useSalesStaff()
+  return (
+    <State loading={loading} error={error}>
+      {data?.length ? (
+        <TrainerTiles
+          items={data.map((p) => {
+            const s = stats(leads.filter((l) => l.manager_id === p.id))
+            return { id: p.id, p, line: `Заявок: ${s.total} · купили: ${s.bought} · ${pct(s.bought, s.total)}${p.status !== 'active' ? ' · не работает' : ''}` }
+          })}
+          onPick={onPick}
+        />
+      ) : (
+        <Empty text="В отделе продаж пока нет сотрудников" icon="users" />
+      )}
+    </State>
+  )
+}
+
+// Профиль продажника: данные, воронка за период, продажи по оплатам, причины отказов и его заявки.
+function SalesPerson({ id, leads, stats, bounds, onBack, onOpen }: { id: string; leads: Lead[]; stats: (l: Lead[]) => Stats; bounds: [string, string] | null; onBack: () => void; onOpen: (id: string) => void }) {
+  const { data, loading, error } = useLoad(async () => {
+    let q = sb.from('payments').select('amount, kind, sale_id, sale:sales!inner(manager_id)').eq('sale.manager_id', id)
+    if (bounds) q = q.gte('paid_at', bounds[0]).lt('paid_at', bounds[1])
+    const [p, pays] = await Promise.all([sb.from('profiles').select('*').eq('id', id).single().then(must), q.then(must)])
+    return { p: p as Profile, pays: pays as unknown as { amount: number; kind: string; sale_id: string | null }[] }
+  }, [id, bounds?.[0], bounds?.[1]])
+  const s = stats(leads)
+  const reasons = new Map<string, number>()
+  for (const l of leads) if (l.status === 'refused') reasons.set(l.refusal_reason ?? '—', (reasons.get(l.refusal_reason ?? '—') ?? 0) + 1)
+  const sum = (data?.pays ?? []).reduce((t, x) => t + (x.kind === 'refund' ? -1 : 1) * Number(x.amount), 0)
+  const sold = new Set((data?.pays ?? []).filter((x) => x.kind !== 'refund').map((x) => x.sale_id)).size
+  return (
+    <>
+      <button className="btn ghost sm" style={{ width: 'fit-content' }} onClick={onBack}>
+        ← Все сотрудники
+      </button>
+      <State loading={loading} error={error}>
+        {data && (
+          <>
+            <section className="card" style={{ marginTop: 12 }}>
+              <StaffHead p={data.p} />
+              <StaffProps p={data.p} />
+            </section>
+            <Kpis s={s} />
+            <div className="kpis">
+              <div className="card kpi"><span>Продано абонементов</span><b>{sold}</b></div>
+              <div className="card kpi"><span>Оплачено по его продажам</span><b>{money(sum)}</b></div>
+            </div>
+            {reasons.size > 0 && (
+              <section className="card">
+                <h3>Причины отказов</h3>
+                <table><tbody>
+                  {[...reasons].sort((a, b) => b[1] - a[1]).map(([r, n]) => (<tr key={r}><td>{r}</td><td className="num">{n}</td></tr>))}
+                </tbody></table>
+              </section>
+            )}
+            <section className="card flush">
+              <div className="board-head"><b>Его заявки · {leads.length}</b></div>
+              {leads.length ? (
+                <div className="table-wrap"><table><tbody>
+                  {leads.map((l) => (
+                    <tr key={l.id} className="clickable" onClick={() => onOpen(l.id)}>
+                      <td><b>{l.child_name}</b><small className="muted block">{[l.parent_name, l.phone].filter(Boolean).join(' · ')}</small></td>
+                      <td>{l.branch?.name}<small className="muted block">{fmtDateTime(l.created_at)}</small></td>
+                      <td><span className="badge gold">{TRIAL_STATUS[l.status]}</span></td>
+                    </tr>
+                  ))}
+                </tbody></table></div>
+              ) : (
+                <Empty text="За этот период заявок нет" icon="funnel" />
+              )}
+            </section>
+          </>
+        )}
+      </State>
     </>
   )
 }
