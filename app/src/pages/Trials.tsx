@@ -375,7 +375,7 @@ function ConvTable({ title, rows }: { title: string; rows: { k: string; total: n
   )
 }
 
-function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const me = useMe()
   const [edit, setEdit] = useState<{ status: string; refusal_reason: string; result: string; trial_at: string; group_id: string; trainer_id: string; manager_id: string } | null>(null)
   const [note, setNote] = useState('')

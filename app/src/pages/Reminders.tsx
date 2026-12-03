@@ -1,0 +1,155 @@
+import { useState } from 'react'
+import { sb } from '../lib/supabase'
+import { useMe } from '../lib/auth'
+import { useLoad, must, State, PageHead, Empty, Icon, act, fmtDateTime, TZ } from '../lib/ui'
+import { LeadCard } from './Trials'
+
+// «Напоминания» отдела продаж: кому написать сегодня. Сообщение уходит из WhatsApp сотрудника
+// одним нажатием (готовый текст); «Отправил» пишет отметку в историю пробника.
+type Ev = { id: string; kind: string; text: string | null; done: boolean; due_at: string | null; created_at: string }
+type Lead = {
+  id: string
+  child_name: string
+  parent_name: string | null
+  phone: string | null
+  status: string
+  trial_at: string | null
+  created_at: string
+  branch: { name: string; address: string | null } | null
+  trial_events: Ev[]
+}
+type Kind = 'task' | 'new' | 'booked' | 'attended' | 'thinking'
+
+const SENT = 'Отправлено напоминание' // начало текста отметки в истории
+const day = (d: Date | string) => new Date(d).toLocaleDateString('sv-SE', { timeZone: TZ })
+const digits = (p: string | null) => (p ?? '').replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7')
+const hi = (l: Lead) => (l.parent_name?.trim() ? `Здравствуйте, ${l.parent_name.trim()}!` : 'Здравствуйте!')
+const where = (l: Lead) => (l.branch ? `филиал ${l.branch.name}${l.branch.address ? ` (${l.branch.address})` : ''}` : '')
+
+// Готовые тексты сообщений: имя родителя, ребёнка, дата пробного и филиал подставляются сами.
+const TEXT: Record<Exclude<Kind, 'task'>, (l: Lead) => string> = {
+  new: (l) => `${hi(l)} Это студия кавказского танца «Джигит Тау». Вы оставляли заявку на пробное занятие для ${l.child_name}. Подскажите, в какой день вам удобно прийти? Пробный урок бесплатный.`,
+  booked: (l) => `${hi(l)} Напоминаем: пробное занятие для ${l.child_name} — ${l.trial_at ? fmtDateTime(l.trial_at) : 'скоро'}${where(l) ? `, ${where(l)}` : ''}. Возьмите удобную одежду и чешки или кроссовки. Ждём вас!`,
+  attended: (l) => `${hi(l)} Как ${l.child_name} после пробного занятия? Будем рады видеть в группе — подскажу по расписанию и абонементу.`,
+  thinking: (l) => `${hi(l)} Это «Джигит Тау». Вы думали насчёт занятий для ${l.child_name} — остались вопросы? С радостью подскажу по расписанию и стоимости.`,
+}
+const SECTIONS: { k: Kind; title: string; hint: string }[] = [
+  { k: 'task', title: 'Задачи на сегодня', hint: 'Напоминания, поставленные в карточке пробника' },
+  { k: 'new', title: 'Новые заявки — написать', hint: 'Ещё не связались' },
+  { k: 'booked', title: 'Напомнить о пробном', hint: 'Пробное сегодня или завтра' },
+  { k: 'attended', title: 'Пробное прошло — предложить абонемент', hint: 'Пришли, но ещё не купили' },
+  { k: 'thinking', title: 'Думают — напомнить о себе', hint: 'Обещали подумать' },
+]
+
+export default function Reminders() {
+  const me = useMe()
+  const [openId, setOpenId] = useState<string | null>(null)
+  const { data, loading, error, reload } = useLoad(
+    async () =>
+      must(
+        await sb
+          .from('trial_leads')
+          .select('id, child_name, parent_name, phone, status, trial_at, created_at, branch:branches(name, address), trial_events(id, kind, text, done, due_at, created_at)')
+          .in('status', ['new', 'contacted', 'booked', 'attended', 'thinking'])
+          .order('created_at', { ascending: false }),
+      ) as unknown as Lead[],
+    [],
+  )
+
+  const today = day(new Date())
+  const tomorrow = day(new Date(Date.now() + 864e5))
+  const sentToday = (l: Lead) => l.trial_events.some((e) => e.kind === 'comment' && e.text?.startsWith(SENT) && day(e.created_at) === today)
+  const tasks = (l: Lead) => l.trial_events.filter((e) => e.kind === 'task' && !e.done && e.due_at && day(e.due_at) <= today)
+  const leads = data ?? []
+  const lists: Record<Kind, Lead[]> = {
+    task: leads.filter((l) => tasks(l).length),
+    new: leads.filter((l) => l.status === 'new' && !sentToday(l)),
+    booked: leads.filter((l) => l.status === 'booked' && l.trial_at && [today, tomorrow].includes(day(l.trial_at)) && new Date(l.trial_at).getTime() > Date.now() && !sentToday(l)),
+    attended: leads.filter((l) => l.status === 'attended' && !sentToday(l)),
+    thinking: leads.filter((l) => l.status === 'thinking' && !sentToday(l)),
+  }
+  const total = Object.values(lists).reduce((t, x) => t + x.length, 0)
+
+  async function markSent(l: Lead, k: Exclude<Kind, 'task'>) {
+    const label = SECTIONS.find((s) => s.k === k)!.title
+    if (
+      await act(async () => {
+        must(await sb.from('trial_events').insert({ trial_lead_id: l.id, kind: 'comment', text: `${SENT} в WhatsApp: ${label.toLowerCase()}`, author_id: me.id }))
+        if (l.status === 'new') must(await sb.from('trial_leads').update({ status: 'contacted' }).eq('id', l.id))
+      }, 'Отмечено')
+    )
+      reload()
+  }
+  async function taskDone(e: Ev) {
+    if (await act(async () => must(await sb.from('trial_events').update({ done: true }).eq('id', e.id)), 'Задача выполнена')) reload()
+  }
+
+  return (
+    <>
+      <PageHead title="Напоминания" sub={data ? (total ? `Сегодня написать: ${total}` : 'На сегодня всё сделано') : undefined} />
+      <State loading={loading} error={error}>
+        {total === 0 && <Empty text="Сегодня некому писать — все пробники в работе" icon="check" />}
+        {SECTIONS.filter((s) => lists[s.k].length).map((s) => (
+          <section key={s.k} className="card flush">
+            <div className="board-head">
+              <b>
+                {s.title} <span className="badge">{lists[s.k].length}</span>
+              </b>
+              <small className="muted">{s.hint}</small>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <tbody>
+                  {lists[s.k].map((l) => {
+                    const d = digits(l.phone)
+                    return (
+                      <tr key={s.k + l.id}>
+                        <td>
+                          <button className="link" onClick={() => setOpenId(l.id)}>
+                            <b>{l.child_name}</b>
+                          </button>
+                          <small className="muted block">{[l.parent_name, l.phone, l.branch?.name].filter(Boolean).join(' · ')}</small>
+                          {s.k === 'booked' && l.trial_at && <small className="block">Пробное: {fmtDateTime(l.trial_at)}</small>}
+                          {s.k === 'task' &&
+                            tasks(l).map((e) => (
+                              <small key={e.id} className={'block' + (e.due_at && day(e.due_at) < today ? ' danger-text' : '')}>
+                                {fmtDateTime(e.due_at)} — {e.text}
+                              </small>
+                            ))}
+                        </td>
+                        <td className="nowrap" style={{ textAlign: 'right' }}>
+                          {d.length >= 10 && (
+                            <>
+                              <a className="btn sm" href={`https://wa.me/${d}${s.k === 'task' ? '' : `?text=${encodeURIComponent(TEXT[s.k](l))}`}`} target="_blank" rel="noreferrer">
+                                WhatsApp
+                              </a>{' '}
+                              <a className="btn ghost sm" href={`tel:+${d}`}>
+                                Позвонить
+                              </a>{' '}
+                            </>
+                          )}
+                          {s.k === 'task' ? (
+                            tasks(l).map((e) => (
+                              <button key={e.id} className="btn ghost sm" onClick={() => taskDone(e)}>
+                                <Icon name="check" size={14} /> Готово
+                              </button>
+                            ))
+                          ) : (
+                            <button className="btn ghost sm" onClick={() => markSent(l, s.k as Exclude<Kind, 'task'>)}>
+                              <Icon name="check" size={14} /> Отправил
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ))}
+      </State>
+      {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
+    </>
+  )
+}

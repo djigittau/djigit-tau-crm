@@ -17,6 +17,7 @@ import Schedule from './pages/Schedule'
 import Attendance from './pages/Attendance'
 import Shifts from './pages/Shifts'
 import Trials from './pages/Trials'
+import Reminders from './pages/Reminders'
 import TrialFill from './pages/TrialFill'
 import Finance from './pages/Finance'
 import Salaries from './pages/Salaries'
@@ -42,6 +43,7 @@ const PAGES: Record<string, () => React.JSX.Element> = {
   '/shifts': Shifts,
   '/trials': Trials,
   '/trial-new': TrialFill,
+  '/reminders': Reminders,
   '/finance': Finance,
   '/salaries': Salaries,
   '/rent': () => <Expenses only={['rent', 'utilities']} title="Аренда и коммунальные" />,
