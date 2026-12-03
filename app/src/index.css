@@ -410,3 +410,8 @@ a.btn { text-decoration: none; }
 /* История и комментарии пробника */
 .notes { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
 .notes li { border-left: 2px solid var(--line); padding-left: 10px; font-size: 13px; }
+
+/* Напоминания: строка пробника, кнопки переносятся на телефоне */
+.rem-row { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--line); }
+.rem-row:first-child { border-top: 0; }
+.rem-actions { display: flex; gap: 6px; flex-wrap: wrap; }

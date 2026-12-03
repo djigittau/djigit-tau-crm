@@ -18,10 +18,12 @@ type Lead = {
   branch: { name: string; address: string | null } | null
   trial_events: Ev[]
 }
-type Kind = 'task' | 'new' | 'booked' | 'attended' | 'thinking'
+type Kind = 'task' | 'new' | 'booked' | 'missed' | 'attended' | 'thinking'
 
 const SENT = 'Отправлено напоминание' // начало текста отметки в истории
 const day = (d: Date | string) => new Date(d).toLocaleDateString('sv-SE', { timeZone: TZ })
+const shift = (d: string, n: number) => new Date(new Date(d + 'T12:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10)
+const dayLabel = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
 const digits = (p: string | null) => (p ?? '').replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7')
 const hi = (l: Lead) => (l.parent_name?.trim() ? `Здравствуйте, ${l.parent_name.trim()}!` : 'Здравствуйте!')
 const where = (l: Lead) => (l.branch ? `филиал ${l.branch.name}${l.branch.address ? ` (${l.branch.address})` : ''}` : '')
@@ -30,13 +32,15 @@ const where = (l: Lead) => (l.branch ? `филиал ${l.branch.name}${l.branch.
 const TEXT: Record<Exclude<Kind, 'task'>, (l: Lead) => string> = {
   new: (l) => `${hi(l)} Это студия кавказского танца «Джигит Тау». Вы оставляли заявку на пробное занятие для ${l.child_name}. Подскажите, в какой день вам удобно прийти? Пробный урок бесплатный.`,
   booked: (l) => `${hi(l)} Напоминаем: пробное занятие для ${l.child_name} — ${l.trial_at ? fmtDateTime(l.trial_at) : 'скоро'}${where(l) ? `, ${where(l)}` : ''}. Возьмите удобную одежду и чешки или кроссовки. Ждём вас!`,
+  missed: (l) => `${hi(l)} Это «Джигит Тау». Вы были записаны на пробное занятие для ${l.child_name}${l.trial_at ? ` (${fmtDateTime(l.trial_at)})` : ''}. Получилось прийти? Если не смогли — подберём другой удобный день.`,
   attended: (l) => `${hi(l)} Как ${l.child_name} после пробного занятия? Будем рады видеть в группе — подскажу по расписанию и абонементу.`,
   thinking: (l) => `${hi(l)} Это «Джигит Тау». Вы думали насчёт занятий для ${l.child_name} — остались вопросы? С радостью подскажу по расписанию и стоимости.`,
 }
 const SECTIONS: { k: Kind; title: string; hint: string }[] = [
   { k: 'task', title: 'Задачи на сегодня', hint: 'Напоминания, поставленные в карточке пробника' },
   { k: 'new', title: 'Новые заявки — написать', hint: 'Ещё не связались' },
-  { k: 'booked', title: 'Напомнить о пробном', hint: 'Пробное сегодня или завтра' },
+  { k: 'booked', title: 'Напомнить о пробном', hint: 'Пробное в выбранный день' },
+  { k: 'missed', title: 'Пробное прошло — не отмечено', hint: 'Узнать, пришли ли; перенести, если не смогли' },
   { k: 'attended', title: 'Пробное прошло — предложить абонемент', hint: 'Пришли, но ещё не купили' },
   { k: 'thinking', title: 'Думают — напомнить о себе', hint: 'Обещали подумать' },
 ]
@@ -44,6 +48,9 @@ const SECTIONS: { k: Kind; title: string; hint: string }[] = [
 export default function Reminders() {
   const me = useMe()
   const [openId, setOpenId] = useState<string | null>(null)
+  const today = day(new Date())
+  const [pick, setPick] = useState(today)
+  const isToday = pick === today
   const { data, loading, error, reload } = useLoad(
     async () =>
       must(
@@ -56,17 +63,19 @@ export default function Reminders() {
     [],
   )
 
-  const today = day(new Date())
-  const tomorrow = day(new Date(Date.now() + 864e5))
   const sentToday = (l: Lead) => l.trial_events.some((e) => e.kind === 'comment' && e.text?.startsWith(SENT) && day(e.created_at) === today)
-  const tasks = (l: Lead) => l.trial_events.filter((e) => e.kind === 'task' && !e.done && e.due_at && day(e.due_at) <= today)
+  // сегодня — задачи на сегодня и просроченные; другой день — задачи на этот день
+  const tasks = (l: Lead) => l.trial_events.filter((e) => e.kind === 'task' && !e.done && e.due_at && (isToday ? day(e.due_at) <= today : day(e.due_at) === pick))
   const leads = data ?? []
   const lists: Record<Kind, Lead[]> = {
     task: leads.filter((l) => tasks(l).length),
-    new: leads.filter((l) => l.status === 'new' && !sentToday(l)),
-    booked: leads.filter((l) => l.status === 'booked' && l.trial_at && [today, tomorrow].includes(day(l.trial_at)) && new Date(l.trial_at).getTime() > Date.now() && !sentToday(l)),
-    attended: leads.filter((l) => l.status === 'attended' && !sentToday(l)),
-    thinking: leads.filter((l) => l.status === 'thinking' && !sentToday(l)),
+    // день в день: пробное в выбранную дату (сегодня — ещё не начавшиеся)
+    booked: leads.filter((l) => l.status === 'booked' && l.trial_at && day(l.trial_at) === pick && (!isToday || new Date(l.trial_at).getTime() > Date.now()) && !sentToday(l)),
+    // остальные разделы — работа на сегодня, на другие даты не показываются
+    new: isToday ? leads.filter((l) => l.status === 'new' && !sentToday(l)) : [],
+    missed: isToday ? leads.filter((l) => l.status === 'booked' && l.trial_at && new Date(l.trial_at).getTime() <= Date.now() && !sentToday(l)) : [],
+    attended: isToday ? leads.filter((l) => l.status === 'attended' && !sentToday(l)) : [],
+    thinking: isToday ? leads.filter((l) => l.status === 'thinking' && !sentToday(l)) : [],
   }
   const total = Object.values(lists).reduce((t, x) => t + x.length, 0)
 
@@ -86,9 +95,17 @@ export default function Reminders() {
 
   return (
     <>
-      <PageHead title="Напоминания" sub={data ? (total ? `Сегодня написать: ${total}` : 'На сегодня всё сделано') : undefined} />
+      <PageHead title="Напоминания" sub={data ? (total ? isToday ? `Сегодня написать: ${total}` : `Пробных и задач: ${total}` : isToday ? 'На сегодня всё сделано' : `На ${dayLabel(pick)} напоминаний нет`) : undefined} />
+      <div className="toolbar">
+        <button className="btn ghost sm" onClick={() => setPick(shift(pick, -1))} aria-label="Предыдущий день">‹</button>
+        <input type="date" value={pick} onChange={(e) => e.target.value && setPick(e.target.value)} aria-label="Дата" style={{ width: 'auto' }} />
+        <button className="btn ghost sm" onClick={() => setPick(shift(pick, 1))} aria-label="Следующий день">›</button>
+        <button className={'btn sm' + (isToday ? '' : ' ghost')} onClick={() => setPick(today)}>Сегодня</button>
+        <button className={'btn sm' + (pick === shift(today, 1) ? '' : ' ghost')} onClick={() => setPick(shift(today, 1))}>Завтра</button>
+        <span className="muted">{dayLabel(pick)}</span>
+      </div>
       <State loading={loading} error={error}>
-        {total === 0 && <Empty text="Сегодня некому писать — все пробники в работе" icon="check" />}
+        {total === 0 && <Empty text={isToday ? 'Сегодня некому писать — все пробники в работе' : 'На этот день пробных и задач нет'} icon="check" />}
         {SECTIONS.filter((s) => lists[s.k].length).map((s) => (
           <section key={s.k} className="card flush">
             <div className="board-head">
@@ -97,27 +114,25 @@ export default function Reminders() {
               </b>
               <small className="muted">{s.hint}</small>
             </div>
-            <div className="table-wrap">
-              <table>
-                <tbody>
+            <div>
                   {lists[s.k].map((l) => {
                     const d = digits(l.phone)
                     return (
-                      <tr key={s.k + l.id}>
-                        <td>
+                      <div key={s.k + l.id} className="rem-row">
+                        <div>
                           <button className="link" onClick={() => setOpenId(l.id)}>
                             <b>{l.child_name}</b>
                           </button>
                           <small className="muted block">{[l.parent_name, l.phone, l.branch?.name].filter(Boolean).join(' · ')}</small>
-                          {s.k === 'booked' && l.trial_at && <small className="block">Пробное: {fmtDateTime(l.trial_at)}</small>}
+                          {(s.k === 'booked' || s.k === 'missed') && l.trial_at && <small className="block">Пробное: {fmtDateTime(l.trial_at)}</small>}
                           {s.k === 'task' &&
                             tasks(l).map((e) => (
                               <small key={e.id} className={'block' + (e.due_at && day(e.due_at) < today ? ' danger-text' : '')}>
                                 {fmtDateTime(e.due_at)} — {e.text}
                               </small>
                             ))}
-                        </td>
-                        <td className="nowrap" style={{ textAlign: 'right' }}>
+                        </div>
+                        <div className="rem-actions">
                           {d.length >= 10 && (
                             <>
                               <a className="btn sm" href={`https://wa.me/${d}${s.k === 'task' ? '' : `?text=${encodeURIComponent(TEXT[s.k](l))}`}`} target="_blank" rel="noreferrer">
@@ -139,12 +154,10 @@ export default function Reminders() {
                               <Icon name="check" size={14} /> Отправил
                             </button>
                           )}
-                        </td>
-                      </tr>
+                        </div>
+                      </div>
                     )
                   })}
-                </tbody>
-              </table>
             </div>
           </section>
         ))}
