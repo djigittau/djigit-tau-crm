@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { sb, normPhone, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, money, TZ } from '../lib/ui'
@@ -375,6 +375,72 @@ function ConvTable({ title, rows }: { title: string; rows: { k: string; total: n
   )
 }
 
+type WaMsg = { id: string; direction: 'in' | 'out'; body: string; status: string; error: string | null; created_at: string; author: { full_name: string } | null }
+const WA_STATUS: Record<string, string> = { sent: '✓', delivered: '✓✓', read: '✓✓ прочитано', failed: 'не доставлено' }
+
+// Переписка WhatsApp с клиентом (Meta Cloud API, функция `whatsapp`). Обновляется каждые 15 секунд, пока карточка открыта.
+function WaChat({ trialId }: { trialId: string }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const { data, reload } = useLoad(
+    async () =>
+      (await sb
+        .from('wa_messages')
+        .select('id, direction, body, status, error, created_at, author:profiles!wa_messages_author_id_fkey(full_name)')
+        .eq('trial_lead_id', trialId)
+        .order('created_at')
+        .then(must)) as unknown as WaMsg[],
+    [trialId],
+  )
+  useEffect(() => {
+    const t = setInterval(reload, 15000)
+    return () => clearInterval(t)
+  }, [reload])
+
+  async function send() {
+    if (!text.trim() || busy) return
+    setBusy(true)
+    const ok = await act(async () => {
+      const { data: r, error } = await sb.functions.invoke('whatsapp', { body: { trial_id: trialId, text } })
+      const msg = (r as { error?: string } | null)?.error ?? (error ? await error.context?.json?.().then((j: { error?: string }) => j.error).catch(() => null) : null)
+      if (msg || error) throw new Error(msg ?? error!.message)
+    }, 'Отправлено')
+    setBusy(false)
+    if (ok) {
+      setText('')
+      reload()
+    }
+  }
+
+  return (
+    <>
+      <h3>WhatsApp</h3>
+      <div className="wa-chat">
+        {data?.length ? (
+          data.map((m) => (
+            <div key={m.id} className={`wa-msg ${m.direction}`}>
+              <div className="wa-body">{m.body}</div>
+              <small className="muted">
+                {fmtDateTime(m.created_at)}
+                {m.direction === 'out' && ` · ${m.author?.full_name ?? ''} · ${WA_STATUS[m.status] ?? ''}`}
+                {m.error && <span className="danger-text"> · {m.error}</span>}
+              </small>
+            </div>
+          ))
+        ) : (
+          <p className="muted">Переписки пока нет</p>
+        )}
+      </div>
+      <div className="row">
+        <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Сообщение клиенту…" aria-label="Сообщение в WhatsApp" rows={2} style={{ flex: 1 }} />
+        <button className="btn" onClick={send} disabled={busy || !text.trim()}>
+          Отправить
+        </button>
+      </div>
+    </>
+  )
+}
+
 export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const me = useMe()
   const [edit, setEdit] = useState<{ status: string; refusal_reason: string; result: string; trial_at: string; group_id: string; trainer_id: string; manager_id: string } | null>(null)
@@ -511,6 +577,8 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
           <textarea value={edit.result} onChange={(e) => setEdit({ ...edit, result: e.target.value })} />
         </Field>
       </div>
+
+      {l.phone && <WaChat trialId={id} />}
 
       <h3>Комментарий</h3>
       <div className="row">
