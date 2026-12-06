@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { sb, normPhone, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, money, TZ } from '../lib/ui'
@@ -396,6 +396,11 @@ function WaChat({ trialId }: { trialId: string }) {
     const t = setInterval(reload, 15000)
     return () => clearInterval(t)
   }, [reload])
+  const box = useRef<HTMLDivElement>(null)
+  // новые сообщения внизу — держим прокрутку у последнего
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight
+  }, [data?.length])
 
   async function send() {
     if (!text.trim() || busy) return
@@ -415,7 +420,7 @@ function WaChat({ trialId }: { trialId: string }) {
   return (
     <>
       <h3>WhatsApp</h3>
-      <div className="wa-chat">
+      <div className="wa-chat" ref={box}>
         {data?.length ? (
           data.map((m) => (
             <div key={m.id} className={`wa-msg ${m.direction}`}>
