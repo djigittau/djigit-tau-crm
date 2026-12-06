@@ -4,19 +4,19 @@ import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, money, fmtDate } from '../lib/ui'
 import { loadBranches, loadStaff, thisMonth, monthBounds, today } from '../lib/refs'
 
-type Row = { id: string; profile_id: string; branch_id: string; amount: number; reason: string; fined_on: string; person: { full_name: string } | null; branch: { name: string } | null; author: { full_name: string } | null }
+type Row = { id: string; profile_id: string; amount: number; reason: string; fined_on: string; person: { full_name: string } | null }
 
 // Штрафы вычитаются из зарплаты месяца при расчёте (черновики пересчитываются кнопкой на странице «Зарплаты»).
 export default function Fines() {
   const me = useMe()
   const [month, setMonth] = useState(thisMonth())
-  const [draft, setDraft] = useState<{ profile: string; branch: string; amount: string; reason: string; date: string } | null>(null)
+  const [draft, setDraft] = useState<{ profile: string; amount: string; reason: string; date: string } | null>(null)
   const { data, loading, error, reload } = useLoad(async () => {
     const { d0, d1 } = monthBounds(month)
     const [rows, branches, staff] = await Promise.all([
       sb
         .from('fines')
-        .select('*, person:profiles!fines_profile_id_fkey(full_name), branch:branches(name), author:profiles!fines_created_by_fkey(full_name)')
+        .select('*, person:profiles!fines_profile_id_fkey(full_name)')
         .gte('fined_on', d0)
         .lt('fined_on', d1)
         .order('fined_on', { ascending: false })
@@ -24,16 +24,21 @@ export default function Fines() {
       loadBranches(),
       loadStaff(),
     ])
-    return { rows: rows as unknown as Row[], branches, staff }
+    // сотрудники, у которых есть хотя бы один филиал, доступный текущему пользователю
+    const mine = new Set(branches.map((b) => b.id))
+    return { rows: rows as unknown as Row[], staff: staff.filter((s) => s.id !== me.id && s.branches.some((b) => mine.has(b))), mine }
   }, [month])
 
   async function save() {
     if (!draft) return
     const ok = await act(async () => {
-      if (!draft.branch || !draft.profile) throw new Error('Выберите филиал и сотрудника')
+      if (!draft.profile) throw new Error('Выберите сотрудника')
+      // филиал в форме не спрашиваем: берём первый филиал сотрудника из доступных (он нужен для прав доступа)
+      const branch = data!.staff.find((s) => s.id === draft.profile)?.branches.find((b) => data!.mine.has(b))
+      if (!branch) throw new Error('У сотрудника нет вашего филиала')
       if (!(Number(draft.amount) > 0)) throw new Error('Сумма должна быть больше нуля')
       if (!draft.reason.trim()) throw new Error('Укажите причину')
-      must(await sb.from('fines').insert({ profile_id: draft.profile, branch_id: draft.branch, amount: Number(draft.amount), reason: draft.reason.trim(), fined_on: draft.date }))
+      must(await sb.from('fines').insert({ profile_id: draft.profile, branch_id: branch, amount: Number(draft.amount), reason: draft.reason.trim(), fined_on: draft.date }))
     }, 'Штраф добавлен')
     if (ok) {
       setDraft(null)
@@ -45,7 +50,7 @@ export default function Fines() {
   return (
     <>
       <PageHead title="Штрафы" sub={`За месяц: ${money(total)}`}>
-        <button className="btn" onClick={() => setDraft({ profile: '', branch: data?.branches.length === 1 ? data.branches[0].id : '', amount: '', reason: '', date: today() })}>
+        <button className="btn" onClick={() => setDraft({ profile: '', amount: '', reason: '', date: today() })}>
           <Icon name="plus" /> Добавить штраф
         </button>
       </PageHead>
@@ -61,10 +66,8 @@ export default function Fines() {
                   <tr>
                     <th>Дата</th>
                     <th>Сотрудник</th>
-                    <th>Филиал</th>
                     <th>Причина</th>
                     <th className="num">Сумма</th>
-                    <th>Кто назначил</th>
                     <th />
                   </tr>
                 </thead>
@@ -75,10 +78,8 @@ export default function Fines() {
                       <td>
                         <b>{r.person?.full_name}</b>
                       </td>
-                      <td>{r.branch?.name}</td>
                       <td>{r.reason}</td>
                       <td className="num danger-text">−{money(r.amount)}</td>
-                      <td>{r.author?.full_name ?? '—'}</td>
                       <td className="act">
                         {me.role === 'director' && (
                           <button
@@ -118,20 +119,10 @@ export default function Fines() {
           }
         >
           <div className="form-grid">
-            <Field label="Филиал">
-              <select value={draft.branch} onChange={(e) => setDraft({ ...draft, branch: e.target.value, profile: '' })}>
-                <option value="">—</option>
-                {data?.branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
             <Field label="Сотрудник" hint="Себе штраф назначить нельзя">
               <select value={draft.profile} onChange={(e) => setDraft({ ...draft, profile: e.target.value })}>
                 <option value="">—</option>
-                {data?.staff.filter((s) => s.branches.includes(draft.branch) && s.id !== me.id).map((s) => (
+                {data?.staff.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
