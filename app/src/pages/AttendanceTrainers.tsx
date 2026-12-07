@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { sb, normPhone } from '../lib/supabase'
-import { useLoad, fetchAll, State, Empty } from '../lib/ui'
+import { useLoad, fetchAll, State, Empty, TZ } from '../lib/ui'
 import { loadBranches } from '../lib/refs'
 
 type St = 'present' | 'absent' | 'excused' | 'makeup'
@@ -9,13 +9,17 @@ type L = {
   branch_id: string
   trainer_id: string | null
   group_id: string
+  starts_at: string
   groups: { name: string } | null
   trainer: { full_name: string } | null
   attendance: { status: St; student_id: string; student: { full_name: string; parent: { phone: string | null } | null } | null }[]
 }
 type Agg = { lessons: number; marked: number; pres: number; abs: number; exc: number }
 type Stu = { id: string; name: string; phone: string | null; pres: number; abs: number; exc: number; groups: Set<string> }
-type Tr = { id: string; name: string; total: Agg; groups: Map<string, Agg & { name: string }>; students: Map<string, Stu> }
+type GL = { id: string; at: string; marks: Map<string, St> }
+type Member = { id: string; name: string; phone: string | null }
+type GAgg = Agg & { id: string; name: string; list: GL[] }
+type Tr = { id: string; name: string; total: Agg; groups: Map<string, GAgg>; students: Map<string, Stu> }
 
 const empty = (): Agg => ({ lessons: 0, marked: 0, pres: 0, abs: 0, exc: 0 })
 const marks = (a: Agg) => a.pres + a.abs + a.exc
@@ -51,14 +55,15 @@ export default function AttendanceTrainers() {
   const [branch, setBranch] = useState('')
   const [sort, setSort] = useState<'risk' | 'low' | 'unmarked'>('risk')
   const [sel, setSel] = useState<string | null>(null)
+  const [grp, setGrp] = useState<string | null>(null)
   const { data, loading, error } = useLoad(async () => {
     const from = new Date(Date.now() - days * 864e5).toISOString()
     const now = new Date().toISOString()
-    const [lessons, branches] = await Promise.all([
+    const [lessons, branches, mem] = await Promise.all([
       fetchAll<L>((a, b) =>
         sb
           .from('lessons')
-          .select('id, branch_id, trainer_id, group_id, groups(name), trainer:profiles!lessons_trainer_id_fkey(full_name), attendance(status, student_id, student:students(full_name, parent:parents(phone)))')
+          .select('id, branch_id, trainer_id, group_id, starts_at, groups(name), trainer:profiles!lessons_trainer_id_fkey(full_name), attendance(status, student_id, student:students(full_name, parent:parents(phone)))')
           .gte('starts_at', from)
           .lt('starts_at', now)
           .neq('status', 'cancelled')
@@ -67,8 +72,13 @@ export default function AttendanceTrainers() {
           .range(a, b),
       ),
       loadBranches(),
+      fetchAll<{ group_id: string; student_id: string; student: { full_name: string; parent: { phone: string | null } | null } | null }>((a, b) =>
+        sb.from('group_members').select('group_id, student_id, student:students(full_name, parent:parents(phone))').is('left_at', null).order('id').range(a, b),
+      ),
     ])
-    return { lessons, branches }
+    const members = new Map<string, Member[]>()
+    for (const m of mem) members.set(m.group_id, [...(members.get(m.group_id) ?? []), { id: m.student_id, name: m.student?.full_name ?? '—', phone: m.student?.parent?.phone ?? null }])
+    return { lessons, branches, members }
   }, [days])
 
   const all = empty()
@@ -79,9 +89,10 @@ export default function AttendanceTrainers() {
     by.set(id, t)
     addLesson(t.total, l)
     addLesson(all, l)
-    const g = t.groups.get(l.group_id) ?? { ...empty(), name: l.groups?.name ?? '—' }
+    const g = t.groups.get(l.group_id) ?? { ...empty(), id: l.group_id, name: l.groups?.name ?? '—', list: [] }
     t.groups.set(l.group_id, g)
     addLesson(g, l)
+    g.list.push({ id: l.id, at: l.starts_at, marks: new Map(l.attendance.map((x) => [x.student_id, x.status])) })
     for (const x of l.attendance) {
       const s = t.students.get(x.student_id) ?? { id: x.student_id, name: x.student?.full_name ?? '—', phone: x.student?.parent?.phone ?? null, pres: 0, abs: 0, exc: 0, groups: new Set<string>() }
       t.students.set(x.student_id, s)
@@ -123,7 +134,11 @@ export default function AttendanceTrainers() {
         )}
       </div>
       <State loading={loading} error={error}>
-        {cur ? <Detail t={cur} back={() => setSel(null)} /> : (
+        {cur && grp && cur.groups.get(grp) ? (
+          <GroupView g={cur.groups.get(grp)!} trainer={cur.name} members={data?.members.get(grp) ?? []} t={cur} back={() => setGrp(null)} />
+        ) : cur ? (
+          <Detail t={cur} back={() => setSel(null)} open={setGrp} />
+        ) : (
           <>
             <div className="kpis" style={{ marginBottom: 14 }}>
               <div className="card kpi">
@@ -156,7 +171,7 @@ export default function AttendanceTrainers() {
                   const r = risky(t)
                   const miss = t.total.lessons - t.total.marked
                   return (
-                    <button key={t.id} className="card tr-card" onClick={() => setSel(t.id)}>
+                    <button key={t.id} className="card tr-card" onClick={() => { setSel(t.id); setGrp(null) }}>
                       <div className="tr-top">
                         <Ring p={pct(t.total)} />
                         <div>
@@ -214,7 +229,7 @@ export default function AttendanceTrainers() {
   )
 }
 
-function Detail({ t, back }: { t: Tr; back: () => void }) {
+function Detail({ t, back, open }: { t: Tr; back: () => void; open: (id: string) => void }) {
   const groups = [...t.groups.values()].sort((a, b) => b.lessons - a.lessons)
   const students = [...t.students.values()].sort((a, b) => b.abs - a.abs || a.name.localeCompare(b.name))
   const p = pct(t.total)
@@ -235,6 +250,7 @@ function Detail({ t, back }: { t: Tr; back: () => void }) {
         </div>
       </section>
       <h3>Группы</h3>
+      <p className="muted" style={{ margin: '-6px 0 8px', fontSize: 12.5 }}>Нажмите на группу — увидите, кто был и не был на каждом занятии.</p>
       <section className="card flush" style={{ marginBottom: 14 }}>
         <div className="table-wrap">
           <table>
@@ -251,8 +267,9 @@ function Detail({ t, back }: { t: Tr; back: () => void }) {
             </thead>
             <tbody>
               {groups.map((g) => (
-                <tr key={g.name + g.lessons}>
+                <tr key={g.id} onClick={() => open(g.id)} style={{ cursor: 'pointer' }}>
                   <td>
+                    <span style={{ color: 'var(--gold-hi)', marginRight: 6 }}>▸</span>
                     <b>{g.name}</b>
                   </td>
                   <td className="num">{g.lessons}</td>
@@ -311,6 +328,95 @@ function Detail({ t, back }: { t: Tr; back: () => void }) {
           <Empty text="Отметок учеников за период нет" icon="check" />
         )}
       </section>
+    </>
+  )
+}
+
+const MARK_LABEL: Record<St, [string, string]> = { present: ['Был', 'var(--ok)'], makeup: ['Отр', 'var(--ok)'], absent: ['Не был', 'var(--bad)'], excused: ['Уваж', 'var(--warn)'] }
+const dayHm = (t: string) =>
+  new Date(t).toLocaleString('ru-RU', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+// Страница группы: ученики (состав группы + все, у кого есть отметки) и отметка на каждом занятии периода.
+function GroupView({ g, trainer, members, t, back }: { g: GAgg; trainer: string; members: Member[]; t: Tr; back: () => void }) {
+  const lessons = [...g.list].sort((a, b) => a.at.localeCompare(b.at))
+  const roster = new Map<string, Member>(members.map((m) => [m.id, m]))
+  for (const l of lessons) for (const id of l.marks.keys()) if (!roster.has(id)) roster.set(id, { id, name: t.students.get(id)?.name ?? '—', phone: t.students.get(id)?.phone ?? null })
+  const rows = [...roster.values()]
+    .map((m) => {
+      const ms = lessons.map((l) => l.marks.get(m.id))
+      const pres = ms.filter((x) => x === 'present' || x === 'makeup').length
+      const abs = ms.filter((x) => x === 'absent').length
+      const exc = ms.filter((x) => x === 'excused').length
+      return { m, ms, pres, abs, exc }
+    })
+    .sort((a, b) => b.abs - a.abs || a.m.name.localeCompare(b.m.name))
+  const p = pct(g)
+  return (
+    <>
+      <button className="btn ghost" onClick={back} style={{ marginBottom: 14 }}>
+        ← {trainer}
+      </button>
+      <section className="card" style={{ marginBottom: 14 }}>
+        <div className="tr-top">
+          <Ring p={p} size={84} />
+          <div>
+            <h2 style={{ margin: 0 }}>{g.name}</h2>
+            <span className="muted">
+              Тренер {trainer} · занятий {g.lessons}, отмечено {g.marked} · учеников {rows.length}
+            </span>
+          </div>
+        </div>
+      </section>
+      <section className="card flush">
+        {rows.length ? (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ученик</th>
+                  {lessons.map((l) => (
+                    <th key={l.id} className="num" style={{ whiteSpace: 'nowrap', color: l.marks.size ? undefined : 'var(--bad)' }}>
+                      {dayHm(l.at)}
+                    </th>
+                  ))}
+                  <th className="num">Был</th>
+                  <th className="num">Не был</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ m, ms, pres, abs }) => (
+                  <tr key={m.id}>
+                    <td>
+                      <b>{m.name}</b>
+                      {abs >= 2 && <span className="badge bad">пропускает</span>}
+                    </td>
+                    {ms.map((x, i) => (
+                      <td key={i} className="num" style={{ color: x ? MARK_LABEL[x][1] : 'var(--muted)', fontWeight: 600 }}>
+                        {x ? MARK_LABEL[x][0] : '·'}
+                      </td>
+                    ))}
+                    <td className="num">{pres}</td>
+                    <td className={'num' + (abs >= 2 ? ' danger-text' : '')}>{abs}</td>
+                    <td className="act">
+                      {abs >= 2 && normPhone(m.phone ?? '').length >= 11 && (
+                        <a className="btn sm ghost" href={waLink({ ...(t.students.get(m.id) ?? { id: m.id, pres, abs, exc: 0, groups: new Set<string>() }), name: m.name, phone: m.phone })} target="_blank" rel="noreferrer">
+                          Написать родителям
+                        </a>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty text="В группе нет учеников" icon="check" />
+        )}
+      </section>
+      <p className="muted" style={{ fontSize: 12.5 }}>
+        · — нет отметки. Красная дата — занятие, на котором тренер никого не отметил.
+      </p>
     </>
   )
 }
