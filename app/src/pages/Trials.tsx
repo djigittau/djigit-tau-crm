@@ -62,7 +62,7 @@ export default function Trials() {
     }
   }, [params]) // eslint-disable-line react-hooks/exhaustive-deps
   const office = me.role !== 'sales'
-  const [view, setView] = useState<'board' | 'people'>('board')
+  const [view, setView] = useState<'board' | 'people' | 'report'>('board')
   const [person, setPerson] = useState<string | null>(null)
   // Границы периода для оплат продажника (null — всё время).
   const bounds: [string, string] | null = period === 'all' ? null : period === 'prev' ? [new Date(monthStart(-1)).toISOString(), new Date(monthStart()).toISOString()] : [R.t0, R.t1]
@@ -162,9 +162,16 @@ export default function Trials() {
           <button className={view === 'people' ? 'on' : ''} onClick={() => { setView('people'); setPerson(null) }}>
             По сотрудникам
           </button>
+          <button className={view === 'report' ? 'on' : ''} onClick={() => setView('report')}>
+            Отчёт
+          </button>
         </div>
       )}
-      {office && view === 'people' ? (
+      {office && view === 'report' ? (
+        <State loading={loading} error={error}>
+          <SalesReport leads={leads} stats={stats} bounds={bounds} branch={f.branch} manager={f.manager} />
+        </State>
+      ) : office && view === 'people' ? (
         <State loading={loading} error={error}>
           {person ? (
             <SalesPerson id={person} leads={leads.filter((l) => l.manager_id === person)} stats={stats} bounds={bounds} onBack={() => setPerson(null)} onOpen={setOpenId} />
@@ -265,6 +272,116 @@ export default function Trials() {
       )}
       {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
     </>
+  )
+}
+
+type RepSale = { id: string; created_at: string; manager_id: string | null; title: string; amount_due: number; branch_id: string; manager: { full_name: string } | null; student: { full_name: string } | null; branch: { name: string } | null; payments: { amount: number; kind: string }[] }
+
+// Отчёт отдела продаж за выбранный период: воронка по заявкам (созданным в периоде) и продажи (оформленные в периоде) по менеджерам.
+function SalesReport({ leads, stats, bounds, branch, manager }: { leads: Lead[]; stats: (l: Lead[]) => Stats; bounds: [string, string] | null; branch: string; manager: string }) {
+  const { data, loading, error } = useLoad(async () => {
+    let q = sb
+      .from('sales')
+      .select('id, created_at, manager_id, title, amount_due, branch_id, manager:profiles!sales_manager_id_fkey(full_name), student:students(full_name), branch:branches(name), payments(amount, kind)')
+      .eq('status', 'active')
+      .order('created_at')
+    if (bounds) q = q.gte('created_at', bounds[0]).lt('created_at', bounds[1])
+    return must(await q) as unknown as RepSale[]
+  }, [bounds?.[0], bounds?.[1]])
+  const sales = (data ?? []).filter((x) => (!branch || x.branch_id === branch) && (!manager || x.manager_id === manager))
+  const paid = (x: RepSale) => x.payments.reduce((t, p) => t + (p.kind === 'refund' ? -1 : 1) * Number(p.amount), 0)
+  const names = new Map<string, string>()
+  for (const l of leads) names.set(l.manager_id ?? '', l.manager?.full_name ?? 'Без ответственного')
+  for (const x of sales) names.set(x.manager_id ?? '', x.manager?.full_name ?? 'Без ответственного')
+  const rows = [...names].map(([id, name]) => {
+    const ls = leads.filter((l) => (l.manager_id ?? '') === id)
+    const ss = sales.filter((x) => (x.manager_id ?? '') === id)
+    return { id, name, s: stats(ls), n: ss.length, sum: ss.reduce((t, x) => t + Number(x.amount_due), 0), paid: ss.reduce((t, x) => t + paid(x), 0) }
+  }).sort((a, b) => b.sum - a.sum || b.s.total - a.s.total)
+  const tot = { s: stats(leads), n: sales.length, sum: sales.reduce((t, x) => t + Number(x.amount_due), 0), paid: sales.reduce((t, x) => t + paid(x), 0) }
+  const line = (name: string, r: typeof tot, bold = false) => (
+    <tr key={name} style={bold ? { fontWeight: 700 } : undefined}>
+      <td>{name}</td>
+      <td className="num">{r.s.total}</td>
+      <td className="num">{r.s.booked}</td>
+      <td className="num">{r.s.attended}</td>
+      <td className="num">{r.s.noShow}</td>
+      <td className="num">{r.s.refused}</td>
+      <td className="num">{r.s.bought}</td>
+      <td className="num">{pct(r.s.bought, r.s.total)}</td>
+      <td className="num">{r.n}</td>
+      <td className="num">{money(r.sum)}</td>
+      <td className="num">{money(r.paid)}</td>
+    </tr>
+  )
+  return (
+    <State loading={loading} error={error}>
+      <section className="card flush" style={{ marginBottom: 14 }}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Менеджер</th>
+                <th className="num">Заявок</th>
+                <th className="num">Записано</th>
+                <th className="num">Пришли</th>
+                <th className="num">Не пришли</th>
+                <th className="num">Отказ</th>
+                <th className="num">Купили</th>
+                <th className="num">Конверсия</th>
+                <th className="num">Продаж</th>
+                <th className="num">На сумму</th>
+                <th className="num">Оплачено</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => line(r.name, r))}
+              {rows.length > 1 && line('Всего', tot, true)}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <h3>Продажи за период · {sales.length}</h3>
+      <section className="card flush">
+        {sales.length ? (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Дата</th>
+                  <th>Менеджер</th>
+                  <th>Ученик</th>
+                  <th>Филиал</th>
+                  <th>Абонемент</th>
+                  <th className="num">Сумма</th>
+                  <th className="num">Оплачено</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sales.map((x) => (
+                  <tr key={x.id}>
+                    <td className="nowrap">{fmtDateTime(x.created_at)}</td>
+                    <td>{x.manager?.full_name ?? '—'}</td>
+                    <td>
+                      <b>{x.student?.full_name}</b>
+                    </td>
+                    <td>{x.branch?.name}</td>
+                    <td>{x.title}</td>
+                    <td className="num">{money(x.amount_due)}</td>
+                    <td className={'num' + (paid(x) < Number(x.amount_due) ? ' danger-text' : '')}>{money(paid(x))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty text="Продаж за период нет" icon="layers" />
+        )}
+      </section>
+      <p className="muted" style={{ fontSize: 12.5 }}>
+        Заявки — созданные в выбранном периоде, продажи — оформленные в нём (по дате оплаты). Фильтры филиала и ответственного сверху действуют и здесь.
+      </p>
+    </State>
   )
 }
 

@@ -3,6 +3,7 @@ import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Icon, act, fmtDateTime, TZ } from '../lib/ui'
 import { LeadCard } from './Trials'
+import { Link } from 'react-router-dom'
 
 // «Напоминания» отдела продаж: кому написать сегодня. Сообщение уходит из WhatsApp сотрудника
 // одним нажатием (готовый текст); «Отправил» пишет отметку в историю пробника.
@@ -19,7 +20,7 @@ type Lead = {
   trial_events: Ev[]
 }
 // Закреплённый клиент: абонемент заканчивается (или закончился недавно) — написать о продлении (функция renewals)
-type Client = { student_id: string; full_name: string; parent_name: string | null; phone: string | null; branch: string | null; valid_to: string }
+type Client = { student_id: string; full_name: string; parent_name: string | null; phone: string | null; branch: string | null; valid_to: string | null; lessons_left: number | null; manager: string | null }
 type Kind = 'task' | 'new' | 'booked' | 'missed' | 'noshow' | 'attended' | 'thinking'
 
 const SENT = 'Отправлено напоминание' // начало текста отметки в истории
@@ -193,22 +194,33 @@ export default function Reminders() {
               <b>
                 Продление абонемента <span className="badge">{renewShown.length}</span>
               </b>
-              <small className="muted">Закреплённые клиенты: абонемент кончается в ближайшие 7 дней или кончился за последние 14</small>
+              <small className="muted">Абонемент кончается в ближайшие 7 дней, кончился за последние 14 или осталось 2 занятия и меньше</small>
             </div>
             <div>
               {renewShown.map((c) => {
                 const to = c.valid_to
                 const d = digits(c.phone)
-                const ended = to < today
+                const ended = !!to && to < today
+                const fewLeft = c.lessons_left != null && c.lessons_left <= 2
                 const name = c.parent_name?.trim()
-                const text = `${name ? `Здравствуйте, ${name}!` : 'Здравствуйте!'} Абонемент ${c.full_name} ${ended ? 'закончился' : 'заканчивается'} ${to.split('-').reverse().join('.')}. Подскажите, продлеваем занятия?`
+                const left = Math.max(0, c.lessons_left ?? 0)
+                const what =
+                  fewLeft && !ended
+                    ? `По абонементу ученика ${c.full_name} ${left === 1 ? 'осталось 1 занятие' : left === 0 ? 'занятия закончились' : `осталось ${left} занятия`}`
+                    : `Абонемент ученика ${c.full_name} ${ended ? 'закончился' : 'заканчивается'}${to ? ' ' + to.split('-').reverse().join('.') : ''}`
+                const text = `${name ? `Здравствуйте, ${name}!` : 'Здравствуйте!'} Это «Джигит Тау». ${what}. Подскажите, продлеваем занятия?`
                 return (
                   <div key={'renew' + c.student_id} className="rem-row">
                     <div>
-                      <b>{c.full_name}</b>
+                      <Link to={`/students?open=${c.student_id}`}>
+                        <b>{c.full_name}</b>
+                      </Link>
                       <small className="muted block">{[c.parent_name, c.phone, c.branch].filter(Boolean).join(' · ')}</small>
                       <small className={'block' + (ended ? ' danger-text' : '')}>
-                        {ended ? 'Закончился' : 'Заканчивается'}: {to.split('-').reverse().join('.')}
+                        {to ? `${ended ? 'Закончился' : 'Заканчивается'}: ${to.split('-').reverse().join('.')}` : 'Без даты окончания'}
+                        {c.lessons_left != null && ` · осталось занятий: ${Math.max(0, c.lessons_left)}`}
+                        {' · '}
+                        <span className="muted">{c.manager ? `ведёт ${c.manager}` : 'не закреплён'}</span>
                       </small>
                     </div>
                     <div className="rem-actions">
