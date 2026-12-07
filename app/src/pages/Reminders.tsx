@@ -18,6 +18,8 @@ type Lead = {
   branch: { name: string; address: string | null } | null
   trial_events: Ev[]
 }
+// Закреплённый клиент: абонемент заканчивается (или закончился недавно) — написать о продлении (функция renewals)
+type Client = { student_id: string; full_name: string; parent_name: string | null; phone: string | null; branch: string | null; valid_to: string }
 type Kind = 'task' | 'new' | 'booked' | 'missed' | 'attended' | 'thinking'
 
 const SENT = 'Отправлено напоминание' // начало текста отметки в истории
@@ -63,6 +65,10 @@ export default function Reminders() {
     [],
   )
 
+  // «Продление»: клиенты, закреплённые за менеджером (отдел продаж — свои, офис — закреплённые в своих филиалах)
+  const clients = useLoad(async () => must(await sb.rpc('renewals')) as unknown as Client[], [])
+  const renew = clients.data ?? []
+
   const sentToday = (l: Lead) => l.trial_events.some((e) => e.kind === 'comment' && e.text?.startsWith(SENT) && day(e.created_at) === today)
   // сегодня — задачи на сегодня и просроченные; другой день — задачи на этот день
   const tasks = (l: Lead) => l.trial_events.filter((e) => e.kind === 'task' && !e.done && e.due_at && (isToday ? day(e.due_at) <= today : day(e.due_at) === pick))
@@ -77,7 +83,8 @@ export default function Reminders() {
     attended: isToday ? leads.filter((l) => l.status === 'attended' && !sentToday(l)) : [],
     thinking: isToday ? leads.filter((l) => l.status === 'thinking' && !sentToday(l)) : [],
   }
-  const total = Object.values(lists).reduce((t, x) => t + x.length, 0)
+  const renewShown = isToday ? renew : []
+  const total = Object.values(lists).reduce((t, x) => t + x.length, 0) + renewShown.length
 
   async function markSent(l: Lead, k: Exclude<Kind, 'task'>) {
     const label = SECTIONS.find((s) => s.k === k)!.title
@@ -161,6 +168,48 @@ export default function Reminders() {
             </div>
           </section>
         ))}
+        {renewShown.length > 0 && (
+          <section className="card flush">
+            <div className="board-head">
+              <b>
+                Продление абонемента <span className="badge">{renewShown.length}</span>
+              </b>
+              <small className="muted">Закреплённые клиенты: абонемент кончается в ближайшие 7 дней или кончился за последние 14</small>
+            </div>
+            <div>
+              {renewShown.map((c) => {
+                const to = c.valid_to
+                const d = digits(c.phone)
+                const ended = to < today
+                const name = c.parent_name?.trim()
+                const text = `${name ? `Здравствуйте, ${name}!` : 'Здравствуйте!'} Абонемент ${c.full_name} ${ended ? 'закончился' : 'заканчивается'} ${to.split('-').reverse().join('.')}. Подскажите, продлеваем занятия?`
+                return (
+                  <div key={'renew' + c.student_id} className="rem-row">
+                    <div>
+                      <b>{c.full_name}</b>
+                      <small className="muted block">{[c.parent_name, c.phone, c.branch].filter(Boolean).join(' · ')}</small>
+                      <small className={'block' + (ended ? ' danger-text' : '')}>
+                        {ended ? 'Закончился' : 'Заканчивается'}: {to.split('-').reverse().join('.')}
+                      </small>
+                    </div>
+                    <div className="rem-actions">
+                      {d.length >= 10 && (
+                        <>
+                          <a className="btn sm" href={`https://wa.me/${d}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">
+                            WhatsApp
+                          </a>{' '}
+                          <a className="btn ghost sm" href={`tel:+${d}`}>
+                            Позвонить
+                          </a>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        )}
       </State>
       {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
     </>
