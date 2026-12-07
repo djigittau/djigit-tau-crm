@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, fetchAll, State, PageHead, Empty, fmtDateTime, money } from '../lib/ui'
+import HomeToday from './HomeToday'
 import { thisMonth, monthBounds } from '../lib/refs'
 
 type OpenShift = { id: string; started_at: string; profiles: { full_name: string } | null; branches: { name: string } | null }
@@ -46,6 +47,7 @@ export default function Home() {
           </div>
         )}
       </State>
+      <HomeToday />
       <MonthMoney />
       {data && (
         <section className="card">
