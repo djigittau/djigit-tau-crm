@@ -87,7 +87,7 @@ function Mark() {
 function Board({ lesson, day }: { lesson: Lesson; day: string }) {
   const [extra, setExtra] = useState('')
   const { data, loading, error, reload } = useLoad(async () => {
-    const [members, marks, branchStudents, history] = await Promise.all([
+    const [members, marks, branchStudents, history, unpaid] = await Promise.all([
       sb.from('group_members').select('student_id, joined_at, left_at, students(full_name, status)').eq('group_id', lesson.group_id).then(must),
       sb.from('attendance').select('student_id, status, note, students(full_name)').eq('lesson_id', lesson.id).then(must),
       sb.from('students').select('id, full_name').eq('branch_id', lesson.branch_id).eq('status', 'active').order('full_name').then(must),
@@ -99,6 +99,7 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
         .neq('status', 'cancelled')
         .gte('starts_at', new Date(Date.now() - 30 * 864e5).toISOString())
         .then(must),
+      sb.rpc('lesson_unpaid', { p_lesson: lesson.id }).then(must),
     ])
     type M = { student_id: string; joined_at: string; left_at: string | null; students: { full_name: string; status: string } | null }
     const roster = (members as unknown as M[])
@@ -115,7 +116,7 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
         if (a.status === 'present' || a.status === 'makeup') s.ok++
         stat.set(a.student_id, s)
       }
-    return { roster: roster.sort((a, b) => a.name.localeCompare(b.name)), markMap, stat, branchStudents: branchStudents as { id: string; full_name: string }[] }
+    return { roster: roster.sort((a, b) => a.name.localeCompare(b.name)), markMap, stat, branchStudents: branchStudents as { id: string; full_name: string }[], unpaid: new Set((unpaid as { student_id: string }[]).map((x) => x.student_id)) }
   }, [lesson.id])
 
   async function mark(student_id: string, status: Status, note?: string | null) {
@@ -165,6 +166,11 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
                       <tr key={s.id}>
                         <td>
                           <b>{s.name}</b>
+                          {data.unpaid.has(s.id) && (
+                            <span className="badge bad" title="На дату занятия нет действующего абонемента — напомните родителю об оплате">
+                              нет абонемента
+                            </span>
+                          )}
                         </td>
                         <td>
                           <div className="marks" role="group" aria-label={`Отметка: ${s.name}`}>

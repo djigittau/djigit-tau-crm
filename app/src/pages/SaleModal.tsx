@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useLoad, must, Modal, Field, act, money } from '../lib/ui'
-import { METHODS } from '../lib/refs'
+import { METHODS, today } from '../lib/refs'
 
 // Продажа абонемента: ученик (или пробник → новый ученик), группа, продажа и платёж — одной функцией в базе.
 export default function SaleModal({
@@ -27,7 +27,7 @@ export default function SaleModal({
   // Один ключ на окно: повторное нажатие не создаст вторую продажу.
   const [key] = useState(() => crypto.randomUUID())
   const [busy, setBusy] = useState(false)
-  const [f, setF] = useState({ group: groupId ?? '', name: preset?.name ?? '', lessons: '8', price: preset?.price ?? '', discount: '0', paid: '', method: 'kaspi' })
+  const [f, setF] = useState({ group: groupId ?? '', name: preset?.name ?? '', lessons: '8', price: preset?.price ?? '', discount: '0', paid: '', method: 'kaspi', paidOn: today() })
   const groups = useLoad(
     async () => must(await sb.from('groups').select('id, name').eq('branch_id', branchId).eq('status', 'active').order('name')) as { id: string; name: string }[],
     [branchId],
@@ -53,6 +53,7 @@ export default function SaleModal({
           p_method: f.method,
           p_key: key,
           p_valid_from: preset?.validFrom ?? null,
+          p_paid_on: f.paidOn || null,
         }),
       )
     }, 'Абонемент продан')
@@ -100,6 +101,9 @@ export default function SaleModal({
         </Field>
         <Field label="Оплачено сейчас, ₸" hint={`К оплате ${money(due)}. Можно оплатить частично`}>
           <input type="number" min={0} placeholder={String(due)} value={f.paid} onChange={(e) => setF({ ...f, paid: e.target.value })} />
+        </Field>
+        <Field label="Дата оплаты" hint={f.paidOn !== today() ? 'Продажа и оплата встанут на этот день' : 'Если вносите задним числом — поставьте реальную дату'}>
+          <input type="date" value={f.paidOn} max={today()} onChange={(e) => setF({ ...f, paidOn: e.target.value })} />
         </Field>
         <Field label="Способ оплаты">
           <select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>

@@ -57,14 +57,20 @@ export function Toasts() {
   useEffect(() => {
     push = (t) => {
       setList((l) => [...l, t])
-      setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), 3500)
+      // успех исчезает сам, ошибка — только по крестику, чтобы успели прочитать
+      if (!t.bad) setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), 3500)
     }
   }, [])
   return (
     <div className="toasts" role="status" aria-live="polite">
       {list.map((t) => (
-        <div key={t.id} className={'toast' + (t.bad ? ' bad' : '')}>
+        <div key={t.id} className={'toast' + (t.bad ? ' bad' : '')} role={t.bad ? 'alert' : undefined}>
           {t.text}
+          {t.bad && (
+            <button className="toast-x" aria-label="Закрыть" onClick={() => setList((l) => l.filter((x) => x.id !== t.id))}>
+              ×
+            </button>
+          )}
         </div>
       ))}
     </div>
