@@ -474,3 +474,12 @@ a.btn { text-decoration: none; }
 .shell.mini .nav-cnt { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
 .toast { display: flex; align-items: flex-start; gap: 10px; }
 .toast-x { border: 0; background: none; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; margin-left: auto; }
+
+/* общий поиск в верхней строке */
+.gsearch { position: relative; display: flex; align-items: center; gap: 8px; width: min(380px, 38vw); height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--muted); }
+.gsearch input { border: 0; background: none; outline: none; padding: 0; height: 100%; flex: 1; min-width: 0; color: var(--text); box-shadow: none; }
+.gsearch-list { position: absolute; top: 44px; left: 0; right: 0; z-index: 60; max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 40px var(--shadow); }
+.gsearch-list button { display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--line-soft); background: none; color: var(--text); font: inherit; cursor: pointer; }
+.gsearch-list button:hover { background: var(--panel-2); }
+.gsearch-list button small:first-of-type { margin-left: 8px; }
+@media (max-width: 700px) { .top h2 { display: none; } .gsearch { width: auto; flex: 1; } }

@@ -4,6 +4,17 @@ import { useLoad, must, Modal, Field, act, money } from '../lib/ui'
 import { METHODS, today } from '../lib/refs'
 
 // Продажа абонемента: ученик (или пробник → новый ученик), группа, продажа и платёж — одной функцией в базе.
+// Срок абонемента по умолчанию: месячный (preset) — до конца месяца; иначе — месяц от начала минус день.
+const plusMonth = (d: string) => {
+  const [y, m, dd] = d.split('-').map(Number)
+  const x = new Date(Date.UTC(y, m, dd) - 864e5)
+  return x.toISOString().slice(0, 10)
+}
+const monthEnd = (d: string) => {
+  const [y, m] = d.split('-').map(Number)
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+}
+
 export default function SaleModal({
   trialId,
   studentId,
@@ -32,6 +43,9 @@ export default function SaleModal({
     async () => must(await sb.from('groups').select('id, name').eq('branch_id', branchId).eq('status', 'active').order('name')) as { id: string; name: string }[],
     [branchId],
   )
+  const [validTo, setValidTo] = useState<string | null>(null) // null — считается автоматически
+  const autoTo = preset?.validFrom ? monthEnd(preset.validFrom) : plusMonth(f.paidOn || today())
+  const to = validTo ?? autoTo
   const due = Math.max(0, (Number(f.price) || 0) - (Number(f.discount) || 0))
   const paid = f.paid === '' ? due : Number(f.paid)
 
@@ -40,6 +54,8 @@ export default function SaleModal({
     const ok = await act(async () => {
       if (!f.name.trim()) throw new Error('Укажите название абонемента')
       if (!(Number(f.price) >= 0) || f.price === '') throw new Error('Укажите цену')
+      if (!to) throw new Error('Укажите, до какого числа действует абонемент')
+      if (to < (preset?.validFrom ?? f.paidOn)) throw new Error('Дата окончания раньше начала абонемента')
       must(
         await sb.rpc('buy_subscription', {
           p_trial: trialId ?? null,
@@ -54,6 +70,7 @@ export default function SaleModal({
           p_key: key,
           p_valid_from: preset?.validFrom ?? null,
           p_paid_on: f.paidOn || null,
+          p_valid_to: to,
         }),
       )
     }, 'Абонемент продан')
@@ -104,6 +121,9 @@ export default function SaleModal({
         </Field>
         <Field label="Дата оплаты" hint={f.paidOn !== today() ? 'Продажа и оплата встанут на этот день' : 'Если вносите задним числом — поставьте реальную дату'}>
           <input type="date" value={f.paidOn} max={today()} onChange={(e) => setF({ ...f, paidOn: e.target.value })} />
+        </Field>
+        <Field label="Действует до *" hint={validTo ? 'Указано вручную' : 'Месяц от начала. Можно изменить'}>
+          <input type="date" value={to} min={preset?.validFrom ?? f.paidOn} onChange={(e) => setValidTo(e.target.value || null)} />
         </Field>
         <Field label="Способ оплаты">
           <select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>

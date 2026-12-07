@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { sb, normPhone, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, money, TZ } from '../lib/ui'
@@ -50,7 +51,16 @@ export default function Trials() {
   const R = range(period === 'prev' || period === 'all' ? 'month' : period, dates.from, dates.to) // prev и all считаются ниже отдельно
   const [f, setF] = useState({ branch: '', manager: '', q: '' })
   const [adding, setAdding] = useState(false)
+  // #/trials?lead=<id> — открыть карточку пробника (из общего поиска)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
+  useEffect(() => {
+    const l = params.get('lead')
+    if (l) {
+      setOpenId(l)
+      setParams({}, { replace: true })
+    }
+  }, [params]) // eslint-disable-line react-hooks/exhaustive-deps
   const office = me.role !== 'sales'
   const [view, setView] = useState<'board' | 'people'>('board')
   const [person, setPerson] = useState<string | null>(null)

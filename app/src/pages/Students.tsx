@@ -20,6 +20,8 @@ type Row = {
   status: string
   comment: string | null
   photo_path: string | null
+  pay_exempt_until: string | null
+  pay_exempt_reason: string | null
   parent: { full_name: string; phone: string } | null
   dance: { name: string } | null
   branch: { name: string } | null
@@ -41,6 +43,7 @@ type Draft = {
 }
 
 const currentGroup = (r: Row) => r.group_members.find((m) => !m.left_at)
+const monthEndOf = (d: string) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), 0)).toISOString().slice(0, 10)
 
 export default function Students() {
   const me = useMe()
@@ -51,6 +54,27 @@ export default function Students() {
   const [card, setCard] = useState<Row | null>(null)
   const [selling, setSelling] = useState<Row | null>(null)
   const [params, setParams] = useSearchParams()
+  const boss = me.role === 'director' || me.role === 'manager'
+  // Разбор оплаты: «Без абонемента» и «Абонемент без срока» (#/students?f=nosub с «Главной»).
+  useEffect(() => {
+    const v = params.get('f')
+    if (v === 'nosub' || v === 'noterm') {
+      setF((x) => ({ ...x, status: v }))
+      setParams({}, { replace: true })
+    }
+  }, [params]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [exempt, setExempt] = useState<{ s: Row; until: string; reason: string } | null>(null)
+  const [term, setTerm] = useState<{ s: Row; to: string } | null>(null)
+  const pay = f.status === 'nosub' || f.status === 'noterm'
+  const sales = useLoad(
+    async () =>
+      pay
+        ? await fetchAll<{ student_id: string; valid_from: string; valid_to: string | null }>((a, b) =>
+            sb.from('sales').select('student_id, valid_from, valid_to').eq('status', 'active').order('id').range(a, b),
+          )
+        : null,
+    [pay],
+  )
 
   const { data, loading, error, reload } = useLoad(async () => {
     const [students, branches, groups, dances] = await Promise.all([
@@ -71,8 +95,15 @@ export default function Students() {
     }
   }, [data, params]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const t0 = today()
+  const valid = new Set((sales.data ?? []).filter((x) => x.valid_from <= t0 && (!x.valid_to || x.valid_to >= t0)).map((x) => x.student_id))
+  const noTerm = new Set((sales.data ?? []).filter((x) => !x.valid_to).map((x) => x.student_id))
   const list = (data?.students ?? []).filter((s) => {
-    if (f.status && s.status !== f.status) return false
+    if (f.status === 'nosub') {
+      if (s.status !== 'active' || valid.has(s.id) || (s.pay_exempt_until && s.pay_exempt_until >= t0)) return false
+    } else if (f.status === 'noterm') {
+      if (s.status !== 'active' || !noTerm.has(s.id)) return false
+    } else if (f.status && s.status !== f.status) return false
     if (f.branch && s.branch_id !== f.branch) return false
     if (f.group && currentGroup(s)?.group_id !== f.group) return false
     if (!q) return true
@@ -119,9 +150,18 @@ export default function Students() {
               {v}
             </option>
           ))}
+          {canEdit && <option value="nosub">Без абонемента — разобрать</option>}
+          {canEdit && <option value="noterm">Абонемент без срока</option>}
         </select>
       </div>
-      <State loading={loading} error={error}>
+      {pay && (
+        <p className="muted" style={{ margin: '0 0 10px' }}>
+          {f.status === 'nosub'
+            ? 'Активные ученики без действующего абонемента на сегодня. Для каждого: продать абонемент, отметить «Ушёл» или дать льготу до даты.'
+            : 'У этих учеников абонемент без даты окончания — CRM считает его бессрочным. Укажите, до какого числа он действует.'}
+        </p>
+      )}
+      <State loading={loading || sales.loading} error={error || sales.error}>
         <section className="card flush">
           {list.length ? (
             <div className="table-wrap">
@@ -135,6 +175,7 @@ export default function Students() {
                     <th>Филиал</th>
                     <th>Начало</th>
                     <th>Статус</th>
+                    {pay && <th />}
                   </tr>
                 </thead>
                 <tbody>
@@ -162,6 +203,43 @@ export default function Students() {
                       <td>
                         <span className={'badge ' + (s.status === 'active' ? 'ok' : s.status === 'left' ? 'bad' : 'warn-b')}>{STUDENT_STATUS[s.status]}</span>
                       </td>
+                      {pay && (
+                        <td className="act" onClick={(e) => e.stopPropagation()}>
+                          <div className="row nowrap">
+                            {f.status === 'nosub' ? (
+                              <>
+                                <button className="btn sm" onClick={() => setSelling(s)}>
+                                  Продать
+                                </button>
+                                <button
+                                  className="btn ghost sm"
+                                  onClick={async () => {
+                                    if (!confirm(`${s.full_name} больше не занимается? Ученик перейдёт в «Ушёл» и выйдет из группы.`)) return
+                                    if (
+                                      await act(async () => {
+                                        must(await sb.from('students').update({ status: 'left' }).eq('id', s.id))
+                                        if (currentGroup(s)) must(await sb.rpc('move_student_group', { p_student: s.id, p_group: null }))
+                                      }, 'Отмечено: ушёл')
+                                    )
+                                      reload()
+                                  }}
+                                >
+                                  Ушёл
+                                </button>
+                                <button className="btn ghost sm" onClick={() => setExempt({ s, until: monthEndOf(t0), reason: '' })}>
+                                  Льгота
+                                </button>
+                              </>
+                            ) : boss ? (
+                              <button className="btn sm" onClick={() => setTerm({ s, to: '' })}>
+                                Указать срок
+                              </button>
+                            ) : (
+                              <span className="muted">срок указывает управляющий</span>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -213,8 +291,85 @@ export default function Students() {
             setSelling(null)
             setCard(null)
             reload()
+            sales.reload()
           }}
         />
+      )}
+
+      {exempt && (
+        <Modal
+          title={`Льгота · ${exempt.s.full_name}`}
+          onClose={() => setExempt(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setExempt(null)}>
+                Отмена
+              </button>
+              <button
+                className="btn"
+                onClick={async () => {
+                  if (
+                    await act(async () => {
+                      if (!exempt.until || exempt.until < t0) throw new Error('Укажите дату не раньше сегодняшней')
+                      if (!exempt.reason.trim()) throw new Error('Укажите причину льготы')
+                      must(await sb.from('students').update({ pay_exempt_until: exempt.until, pay_exempt_reason: exempt.reason.trim() }).eq('id', exempt.s.id))
+                    }, 'Льгота сохранена')
+                  ) {
+                    setExempt(null)
+                    reload()
+                  }
+                }}
+              >
+                Сохранить
+              </button>
+            </>
+          }
+        >
+          <p className="muted">Ученик занимается без оплаты до указанной даты и не считается должником. Потом снова попадёт в «Без абонемента».</p>
+          <div className="form-grid">
+            <Field label="Без оплаты до *">
+              <input type="date" min={t0} value={exempt.until} onChange={(e) => setExempt({ ...exempt, until: e.target.value })} />
+            </Field>
+            <Field label="Причина *">
+              <input value={exempt.reason} placeholder="многодетная семья, ребёнок сотрудника…" onChange={(e) => setExempt({ ...exempt, reason: e.target.value })} />
+            </Field>
+          </div>
+        </Modal>
+      )}
+
+      {term && (
+        <Modal
+          title={`Срок абонемента · ${term.s.full_name}`}
+          onClose={() => setTerm(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setTerm(null)}>
+                Отмена
+              </button>
+              <button
+                className="btn"
+                onClick={async () => {
+                  if (
+                    await act(async () => {
+                      if (!term.to) throw new Error('Укажите дату окончания')
+                      must(await sb.from('sales').update({ valid_to: term.to }).eq('student_id', term.s.id).eq('status', 'active').is('valid_to', null))
+                    }, 'Срок указан')
+                  ) {
+                    setTerm(null)
+                    sales.reload()
+                  }
+                }}
+              >
+                Сохранить
+              </button>
+            </>
+          }
+        >
+          <p className="muted">Дата ставится всем абонементам этого ученика без срока. После неё ученик попадёт в «Без абонемента», если не продлит.</p>
+          <Field label="Действует до *">
+            <input type="date" value={term.to} onChange={(e) => setTerm({ ...term, to: e.target.value })} />
+          </Field>
+        </Modal>
       )}
 
       {editing && (

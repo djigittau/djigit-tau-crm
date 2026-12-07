@@ -35,8 +35,8 @@ export default function HomeToday() {
       fetchAll<{ id: string; branch_id: string | null }>((a, b) => sb.from('trial_leads').select('id, branch_id').eq('status', 'booked').lt('trial_at', now).order('id').range(a, b)),
       sb.from('trial_leads').select('id', { count: 'exact', head: true }).gte('created_at', dayStart(t)),
       sb.from('sales').select('id', { count: 'exact', head: true }).gte('created_at', dayStart(t)),
-      fetchAll<{ id: string; branch_id: string; sales: { valid_to: string | null; status: string }[] }>((a, b) =>
-        sb.from('students').select('id, branch_id, sales(valid_to, status)').eq('status', 'active').order('id').range(a, b),
+      fetchAll<{ id: string; branch_id: string; pay_exempt_until: string | null; sales: { valid_from: string; valid_to: string | null; status: string }[] }>((a, b) =>
+        sb.from('students').select('id, branch_id, pay_exempt_until, sales(valid_from, valid_to, status)').eq('status', 'active').order('id').range(a, b),
       ),
     ])
     return {
@@ -66,7 +66,9 @@ export default function HomeToday() {
   const lessons = d.lessons.filter((l) => inB(l.branch_id))
   const past = d.past.filter((l) => inB(l.branch_id))
   const trials = d.trials.filter((x) => inB(x.branch_id))
-  const noSub = d.students.filter((s) => inB(s.branch_id) && !s.sales.some((x) => x.status === 'active' && (!x.valid_to || x.valid_to >= d.t)))
+  const noSub = d.students.filter(
+    (s) => inB(s.branch_id) && !(s.pay_exempt_until && s.pay_exempt_until >= d.t) && !s.sales.some((x) => x.status === 'active' && x.valid_from <= d.t && (!x.valid_to || x.valid_to >= d.t)),
+  )
   const noAddr = d.branches.filter((b) => inB(b.id) && (!b.address || !b.hours))
   const byTrainer = new Map<string, number>()
   for (const l of past) byTrainer.set(l.trainer?.full_name ?? 'Без тренера', (byTrainer.get(l.trainer?.full_name ?? 'Без тренера') ?? 0) + 1)
@@ -90,7 +92,7 @@ export default function HomeToday() {
   const attention: { n: number; title: string; hint: string; to: string; btn: string; red: boolean }[] = [
     { n: past.length, title: 'Занятия без отметок', hint: topTrainers || 'за последние 30 дней', to: '/attendance', btn: 'Открыть', red: true },
     { n: trials.length, title: 'Пробное прошло — не отмечено', hint: 'Пришёл или не пришёл — отметить в «Напоминаниях»', to: '/reminders', btn: 'Отметить', red: true },
-    { n: noSub.length, title: 'Ходят без действующего абонемента', hint: 'Внести продажу, отметить «ушёл» или льготу', to: '/students', btn: 'Разобрать', red: true },
+    { n: noSub.length, title: 'Ходят без действующего абонемента', hint: 'Внести продажу, отметить «ушёл» или льготу', to: '/students?f=nosub', btn: 'Разобрать', red: true },
     { n: noAddr.length, title: 'Филиалы без адреса или часов', hint: 'Адрес не попадает в напоминание о пробном', to: '/branches', btn: 'Заполнить', red: false },
   ].filter((x) => x.n > 0)
 

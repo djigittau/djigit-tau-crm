@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth, useMe } from './lib/auth'
 import { Icon, initials, ThemeToggle, type IconName } from './lib/ui'
 import { ROLE_LABEL, sb, type Role } from './lib/supabase'
+import GlobalSearch from './GlobalSearch'
 
 // Меню зависит от роли. Пункты добавляются по мере готовности этапов — неработающих разделов нет.
 export type MenuItem = { to: string; label: string; icon: IconName; roles: Role[]; group: string }
@@ -142,6 +143,7 @@ export default function Layout() {
             <Icon name="menu" />
           </button>
           <h2>{title}</h2>
+          <GlobalSearch />
           <ThemeToggle />
           <div className="me">
             <span className="avatar">{me.photo_url ? <img src={me.photo_url} alt="" /> : initials(me.full_name)}</span>
