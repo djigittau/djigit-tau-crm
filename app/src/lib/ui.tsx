@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { errText } from './supabase'
 
 // ---------- загрузка данных ----------
@@ -8,15 +8,20 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [loading, setLoading] = useState(true)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(fn, deps)
+  const last = useRef(0)
   const reload = useCallback(async () => {
+    // ответ устаревшего запроса (фильтр уже сменили) не должен затирать свежий
+    const mine = ++last.current
     setLoading(true)
     try {
-      setData(await run())
+      const r = await run()
+      if (mine !== last.current) return
+      setData(r)
       setError(null)
     } catch (e) {
-      setError(errText(e))
+      if (mine === last.current) setError(errText(e))
     } finally {
-      setLoading(false)
+      if (mine === last.current) setLoading(false)
     }
   }, [run])
   useEffect(() => {

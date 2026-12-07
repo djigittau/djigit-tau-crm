@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { sb, normPhone } from '../lib/supabase'
 import { useLoad, fetchAll, State, Empty, TZ } from '../lib/ui'
-import { loadBranches } from '../lib/refs'
+import { loadBranches, today } from '../lib/refs'
 
 type St = 'present' | 'absent' | 'excused' | 'makeup'
 type L = {
@@ -20,6 +20,10 @@ type GL = { id: string; at: string; marks: Map<string, St> }
 type Member = { id: string; name: string; phone: string | null }
 type GAgg = Agg & { id: string; name: string; list: GL[] }
 type Tr = { id: string; name: string; total: Agg; groups: Map<string, GAgg>; students: Map<string, Stu> }
+
+// дата YYYY-MM-DD со сдвигом на n дней (по календарю, без часовых поясов)
+const shift = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
+const short = (d: string) => d.split('-').reverse().slice(0, 2).join('.')
 
 const empty = (): Agg => ({ lessons: 0, marked: 0, pres: 0, abs: 0, exc: 0 })
 const marks = (a: Agg) => a.pres + a.abs + a.exc
@@ -51,20 +55,22 @@ const waLink = (s: Stu) =>
 
 // Посещаемость по тренерам: карточки с итогами, по клику — группы тренера и ученики с пропусками. Права — RLS занятий.
 export default function AttendanceTrainers() {
-  const [days, setDays] = useState(30)
+  const [to, setTo] = useState(today())
+  const [from, setFrom] = useState(shift(today(), -29))
   const [branch, setBranch] = useState('')
   const [sort, setSort] = useState<'risk' | 'low' | 'unmarked'>('risk')
   const [sel, setSel] = useState<string | null>(null)
   const [grp, setGrp] = useState<string | null>(null)
   const { data, loading, error } = useLoad(async () => {
-    const from = new Date(Date.now() - days * 864e5).toISOString()
-    const now = new Date().toISOString()
+    // сутки по Алматы (UTC+5); будущие занятия не считаем
+    const fromIso = new Date(`${from}T00:00:00+05:00`).toISOString()
+    const now = new Date(Math.min(Date.now(), Date.parse(`${to}T24:00:00+05:00`))).toISOString()
     const [lessons, branches, mem] = await Promise.all([
       fetchAll<L>((a, b) =>
         sb
           .from('lessons')
           .select('id, branch_id, trainer_id, group_id, starts_at, groups(name), trainer:profiles!lessons_trainer_id_fkey(full_name), attendance(status, student_id, student:students(full_name, parent:parents(phone)))')
-          .gte('starts_at', from)
+          .gte('starts_at', fromIso)
           .lt('starts_at', now)
           .neq('status', 'cancelled')
           .order('starts_at')
@@ -79,7 +85,7 @@ export default function AttendanceTrainers() {
     const members = new Map<string, Member[]>()
     for (const m of mem) members.set(m.group_id, [...(members.get(m.group_id) ?? []), { id: m.student_id, name: m.student?.full_name ?? '—', phone: m.student?.parent?.phone ?? null }])
     return { lessons, branches, members }
-  }, [days])
+  }, [from, to])
 
   const all = empty()
   const by = new Map<string, Tr>()
@@ -110,11 +116,22 @@ export default function AttendanceTrainers() {
   return (
     <>
       <div className="toolbar" style={{ marginBottom: 14 }}>
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Период">
-          <option value={7}>Последние 7 дней</option>
-          <option value={30}>Последние 30 дней</option>
-          <option value={90}>Последние 90 дней</option>
-        </select>
+        <input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} aria-label="С даты" style={{ width: 'auto' }} />
+        <input type="date" value={to} min={from} max={today()} onChange={(e) => e.target.value && setTo(e.target.value)} aria-label="По дату" style={{ width: 'auto' }} />
+        <div className="seg">
+          {[7, 30, 90].map((n) => (
+            <button
+              key={n}
+              className={to === today() && from === shift(today(), 1 - n) ? 'on' : ''}
+              onClick={() => {
+                setTo(today())
+                setFrom(shift(today(), 1 - n))
+              }}
+            >
+              {n} дн
+            </button>
+          ))}
+        </div>
         {(data?.branches.length ?? 0) > 1 && (
           <select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="Филиал">
             <option value="">Все филиалы</option>
@@ -176,7 +193,7 @@ export default function AttendanceTrainers() {
                         <Ring p={pct(t.total)} />
                         <div>
                           <b>{t.name}</b>
-                          <small className="muted block">посещаемость за {days} дн.</small>
+                          <small className="muted block">посещаемость {short(from)}–{short(to)}</small>
                         </div>
                       </div>
                       <div className="tr-row">
