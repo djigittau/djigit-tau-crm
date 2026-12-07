@@ -60,11 +60,12 @@ export const TRIAL_STATUS: Record<string, string> = {
   contacted: 'Менеджер связался',
   booked: 'Записан на пробное',
   attended: 'Пробное проведено',
+  no_show: 'Не пришёл',
   thinking: 'Думает',
   bought: 'Купил абонемент',
   refused: 'Отказ',
 }
-export const TRIAL_ORDER = ['new', 'contacted', 'booked', 'attended', 'thinking', 'bought', 'refused']
+export const TRIAL_ORDER = ['new', 'contacted', 'booked', 'attended', 'no_show', 'thinking', 'bought', 'refused']
 export const SOURCES = ['Instagram', 'WhatsApp', 'TikTok', '2ГИС', 'Сайт', 'Звонок', 'Рекомендация', 'amoCRM', 'Другое']
 export const METHODS: Record<string, string> = { kaspi: 'Kaspi', halyk: 'Halyk', cash: 'Наличные', card: 'Карта', transfer: 'Перевод', other: 'Другое' }
 

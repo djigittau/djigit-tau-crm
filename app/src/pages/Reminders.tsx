@@ -20,7 +20,7 @@ type Lead = {
 }
 // Закреплённый клиент: абонемент заканчивается (или закончился недавно) — написать о продлении (функция renewals)
 type Client = { student_id: string; full_name: string; parent_name: string | null; phone: string | null; branch: string | null; valid_to: string }
-type Kind = 'task' | 'new' | 'booked' | 'missed' | 'attended' | 'thinking'
+type Kind = 'task' | 'new' | 'booked' | 'missed' | 'noshow' | 'attended' | 'thinking'
 
 const SENT = 'Отправлено напоминание' // начало текста отметки в истории
 const day = (d: Date | string) => new Date(d).toLocaleDateString('sv-SE', { timeZone: TZ })
@@ -35,6 +35,7 @@ const TEXT: Record<Exclude<Kind, 'task'>, (l: Lead) => string> = {
   new: (l) => `${hi(l)} Это студия кавказского танца «Джигит Тау». Вы оставляли заявку на пробное занятие для ${l.child_name}. Подскажите, в какой день вам удобно прийти? Пробный урок бесплатный.`,
   booked: (l) => `${hi(l)} Напоминаем: пробное занятие для ${l.child_name} — ${l.trial_at ? fmtDateTime(l.trial_at) : 'скоро'}${where(l) ? `, ${where(l)}` : ''}. Возьмите удобную одежду и чешки или кроссовки. Ждём вас!`,
   missed: (l) => `${hi(l)} Это «Джигит Тау». Вы были записаны на пробное занятие для ${l.child_name}${l.trial_at ? ` (${fmtDateTime(l.trial_at)})` : ''}. Получилось прийти? Если не смогли — подберём другой удобный день.`,
+  noshow: (l) => `${hi(l)} Это «Джигит Тау». ${l.child_name} не получилось прийти на пробное занятие. Подберём другой удобный день? Пробный урок бесплатный.`,
   attended: (l) => `${hi(l)} Как ${l.child_name} после пробного занятия? Будем рады видеть в группе — подскажу по расписанию и абонементу.`,
   thinking: (l) => `${hi(l)} Это «Джигит Тау». Вы думали насчёт занятий для ${l.child_name} — остались вопросы? С радостью подскажу по расписанию и стоимости.`,
 }
@@ -43,6 +44,7 @@ const SECTIONS: { k: Kind; title: string; hint: string }[] = [
   { k: 'new', title: 'Новые заявки — написать', hint: 'Ещё не связались' },
   { k: 'booked', title: 'Напомнить о пробном', hint: 'Пробное в выбранный день' },
   { k: 'missed', title: 'Пробное прошло — не отмечено', hint: 'Узнать, пришли ли; перенести, если не смогли' },
+  { k: 'noshow', title: 'Не пришли на пробное — позвать снова', hint: 'Записывались, но не пришли' },
   { k: 'attended', title: 'Пробное прошло — предложить абонемент', hint: 'Пришли, но ещё не купили' },
   { k: 'thinking', title: 'Думают — напомнить о себе', hint: 'Обещали подумать' },
 ]
@@ -59,7 +61,7 @@ export default function Reminders() {
         await sb
           .from('trial_leads')
           .select('id, child_name, parent_name, phone, status, trial_at, created_at, branch:branches(name, address), trial_events(id, kind, text, done, due_at, created_at)')
-          .in('status', ['new', 'contacted', 'booked', 'attended', 'thinking'])
+          .in('status', ['new', 'contacted', 'booked', 'attended', 'no_show', 'thinking'])
           .order('created_at', { ascending: false }),
       ) as unknown as Lead[],
     [],
@@ -80,6 +82,7 @@ export default function Reminders() {
     // остальные разделы — работа на сегодня, на другие даты не показываются
     new: isToday ? leads.filter((l) => l.status === 'new' && !sentToday(l)) : [],
     missed: isToday ? leads.filter((l) => l.status === 'booked' && l.trial_at && new Date(l.trial_at).getTime() <= Date.now() && !sentToday(l)) : [],
+    noshow: isToday ? leads.filter((l) => l.status === 'no_show' && !sentToday(l)) : [],
     attended: isToday ? leads.filter((l) => l.status === 'attended' && !sentToday(l)) : [],
     thinking: isToday ? leads.filter((l) => l.status === 'thinking' && !sentToday(l)) : [],
   }
@@ -95,6 +98,10 @@ export default function Reminders() {
       }, 'Отмечено')
     )
       reload()
+  }
+  // быстрая отметка результата пробного прямо из напоминаний
+  async function setResult(l: Lead, status: 'attended' | 'no_show') {
+    if (await act(async () => must(await sb.from('trial_leads').update({ status }).eq('id', l.id)), status === 'attended' ? 'Отмечено: пришёл' : 'Отмечено: не пришёл')) reload()
   }
   async function taskDone(e: Ev) {
     if (await act(async () => must(await sb.from('trial_events').update({ done: true }).eq('id', e.id)), 'Задача выполнена')) reload()
@@ -157,9 +164,21 @@ export default function Reminders() {
                               </button>
                             ))
                           ) : (
-                            <button className="btn ghost sm" onClick={() => markSent(l, s.k as Exclude<Kind, 'task'>)}>
-                              <Icon name="check" size={14} /> Отправил
-                            </button>
+                            <>
+                              {s.k === 'missed' && (
+                                <>
+                                  <button className="btn sm" onClick={() => setResult(l, 'attended')}>
+                                    Пришёл
+                                  </button>{' '}
+                                  <button className="btn ghost sm" onClick={() => setResult(l, 'no_show')}>
+                                    Не пришёл
+                                  </button>{' '}
+                                </>
+                              )}
+                              <button className="btn ghost sm" onClick={() => markSent(l, s.k as Exclude<Kind, 'task'>)}>
+                                <Icon name="check" size={14} /> Отправил
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>

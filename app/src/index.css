@@ -238,6 +238,7 @@ tr.clickable { cursor: pointer; }
 .fcol { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding-bottom: 8px; min-height: 120px; border-top: 2px solid var(--gold-lo); }
 .fcol.s-bought { border-top-color: var(--ok); }
 .fcol.s-refused { border-top-color: var(--bad); }
+.fcol.s-no_show { border-top-color: var(--warn); }
 .fcol h4 { margin: 0; padding: 10px 12px; font-size: 12.5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; color: var(--muted); }
 .fcard { display: grid; gap: 2px; width: calc(100% - 16px); margin: 0 8px 8px; padding: 9px 10px; text-align: left; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); }
 .fcard:hover { border-color: var(--gold-lo); }

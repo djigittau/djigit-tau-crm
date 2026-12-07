@@ -81,6 +81,8 @@ export default function Trials() {
     total: list.length,
     booked: list.filter((l) => reached(l, 'booked')).length,
     attended: list.filter((l) => reached(l, 'attended')).length,
+    noShow: list.filter((l) => l.status === 'no_show').length,
+    refused: list.filter((l) => l.status === 'refused').length,
     bought: list.filter((l) => l.status === 'bought').length,
   })
   const all = stats(leads)
@@ -175,6 +177,14 @@ export default function Trials() {
             <span>Пробное проведено</span>
             <b>{all.attended}</b>
           </div>
+          <div className={'card kpi' + (all.noShow ? ' neg' : '')}>
+            <span>Не пришли</span>
+            <b>{all.noShow}</b>
+          </div>
+          <div className="card kpi">
+            <span>Ушли (отказ)</span>
+            <b>{all.refused}</b>
+          </div>
           <div className="card kpi">
             <span>Купили абонемент</span>
             <b>{all.bought}</b>
@@ -248,7 +258,7 @@ export default function Trials() {
   )
 }
 
-type Stats = { total: number; booked: number; attended: number; bought: number }
+type Stats = { total: number; booked: number; attended: number; noShow: number; refused: number; bought: number }
 
 function Kpis({ s }: { s: Stats }) {
   return (
@@ -256,6 +266,8 @@ function Kpis({ s }: { s: Stats }) {
       <div className="card kpi"><span>Заявок</span><b>{s.total}</b></div>
       <div className="card kpi"><span>Записано на пробное</span><b>{s.booked}</b></div>
       <div className="card kpi"><span>Пробное проведено</span><b>{s.attended}</b></div>
+      <div className={'card kpi' + (s.noShow ? ' neg' : '')}><span>Не пришли</span><b>{s.noShow}</b></div>
+      <div className="card kpi"><span>Ушли (отказ)</span><b>{s.refused}</b></div>
       <div className="card kpi"><span>Купили абонемент</span><b>{s.bought}</b></div>
       <div className="card kpi"><span>Конверсия в покупку</span><b>{pct(s.bought, s.total)}</b></div>
     </div>
