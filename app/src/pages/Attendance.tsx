@@ -3,6 +3,7 @@ import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Icon, act, TZ } from '../lib/ui'
 import { today } from '../lib/refs'
+import AttendanceTrainers from './AttendanceTrainers'
 
 type Lesson = {
   id: string
@@ -24,7 +25,7 @@ const hm = (t: string) => new Date(t).toLocaleTimeString('ru-RU', { timeZone: TZ
 // Сутки по Алматы (UTC+5, без перехода на летнее время).
 const dayRange = (d: string) => [new Date(`${d}T00:00:00+05:00`).toISOString(), new Date(`${d}T24:00:00+05:00`).toISOString()]
 
-export default function Attendance() {
+function Mark() {
   const me = useMe()
   const [day, setDay] = useState(today())
   const [lessonId, setLessonId] = useState('')
@@ -45,7 +46,6 @@ export default function Attendance() {
 
   return (
     <>
-      <PageHead title="Посещаемость" sub="Выберите занятие и отметьте каждого ученика" />
       <div className="toolbar">
         <input
           type="date"
@@ -222,5 +222,23 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
         </section>
       )}
     </State>
+  )
+}
+
+export default function Attendance() {
+  const [tab, setTab] = useState<'mark' | 'trainers'>('mark')
+  return (
+    <>
+      <PageHead title="Посещаемость" sub={tab === 'mark' ? 'Выберите занятие и отметьте каждого ученика' : 'Кто отмечает занятия и как ходят ученики'} />
+      <div className="seg" style={{ marginBottom: 14 }}>
+        <button className={tab === 'mark' ? 'on' : ''} onClick={() => setTab('mark')}>
+          Отметить занятие
+        </button>
+        <button className={tab === 'trainers' ? 'on' : ''} onClick={() => setTab('trainers')}>
+          По тренерам
+        </button>
+      </div>
+      {tab === 'mark' ? <Mark /> : <AttendanceTrainers />}
+    </>
   )
 }
