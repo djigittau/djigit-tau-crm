@@ -44,6 +44,7 @@ export default function Layout() {
   const [mini, setMini] = useState(localStorage.getItem('dt_mini') === '1')
   const [open, setOpen] = useState(false)
   const loc = useLocation()
+  useEffect(() => setOpen(false), [loc.pathname, loc.search]) // меню на телефоне закрывается при любой смене страницы (в т.ч. «Назад», поиск)
   // Счётчики дел у пунктов меню: необработанные пробники и занятия без отметок за 30 дней. Обновляются при переходах и раз в 2 минуты.
   const [cnt, setCnt] = useState<Record<string, number>>({})
   useEffect(() => {
