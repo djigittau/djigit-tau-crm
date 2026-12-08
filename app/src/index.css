@@ -497,3 +497,19 @@ button.kpi.tile { border: 1px solid var(--line); }
 .sheet-btn:hover { background: rgba(201,164,76,.06); }
 .sheet-bar { height: 6px; width: 140px; max-width: 100%; background: rgba(201,164,76,.18); border-radius: 3px; margin-top: 5px; }
 .sheet-bar i { display: block; height: 6px; background: var(--gold-hi); border-radius: 3px; }
+
+/* Навигация «5 разделов»: слева разделы, сверху вкладки раздела, профиль и смена — под аватаркой */
+.nav5 a { height: 44px; font-size: 14.5px; }
+.tabs5 { display: flex; gap: 2px; padding: 0 24px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; background: var(--bg); position: sticky; top: 64px; z-index: 5; }
+.tabs5::-webkit-scrollbar { display: none; }
+.tabs5 a { display: flex; align-items: center; gap: 6px; padding: 12px 12px 10px; color: var(--muted); text-decoration: none; font-size: 14px; white-space: nowrap; border-bottom: 2px solid transparent; }
+.tabs5 a:hover { color: var(--text); }
+.tabs5 a.active { color: var(--gold-hi); border-bottom-color: var(--gold); }
+.tabs5 .nav-cnt { position: static; }
+.me-wrap { position: relative; }
+button.me { background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 4px; border-radius: 10px; }
+button.me:hover { background: var(--panel-2); }
+.me-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 200px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px; box-shadow: 0 20px 50px rgba(0,0,0,.4); z-index: 70; display: grid; }
+.me-menu a, .me-menu button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: var(--text); text-decoration: none; background: none; border: 0; font: inherit; cursor: pointer; text-align: left; }
+.me-menu a:hover, .me-menu button:hover { background: var(--panel-2); }
+@media (max-width: 900px) { .tabs5 { padding: 0 12px; top: 56px; } }

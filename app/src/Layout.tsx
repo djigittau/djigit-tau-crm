@@ -11,8 +11,8 @@ const ALL: Role[] = ['director', 'manager', 'admin', 'sales', 'trainer']
 const OFFICE: Role[] = ['director', 'manager', 'admin']
 export const MENU: MenuItem[] = [
   { to: '/', label: 'Главная', icon: 'home', roles: ['director', 'manager', 'admin'], group: '' },
-  { to: '/profile', label: 'Профиль', icon: 'user', roles: ALL, group: '' },
-  { to: '/shift', label: 'Смена', icon: 'clock', roles: ['manager', 'admin', 'sales', 'trainer'], group: '' },
+  { to: '/profile', label: 'Профиль', icon: 'user', roles: ALL, group: 'me' },
+  { to: '/shift', label: 'Смена', icon: 'clock', roles: ['manager', 'admin', 'sales', 'trainer'], group: 'me' },
   { to: '/trials', label: 'Пробники', icon: 'funnel', roles: ['sales'], group: '' },
   { to: '/reminders', label: 'Напоминания', icon: 'bell', roles: ['sales'], group: '' },
   { to: '/trials', label: 'Пробники', icon: 'funnel', roles: OFFICE, group: 'Клиенты' },
@@ -31,11 +31,14 @@ export const MENU: MenuItem[] = [
   { to: '/expenses', label: 'Доп. расходы', icon: 'layers', roles: OFFICE, group: 'Деньги' },
   { to: '/insurance', label: 'Медстраховка', icon: 'plus', roles: OFFICE, group: 'Деньги' },
   { to: '/fines', label: 'Штрафы', icon: 'x', roles: OFFICE, group: 'Деньги' },
-  { to: '/branches', label: 'Филиалы', icon: 'building', roles: OFFICE, group: 'Управление' },
-  { to: '/employees', label: 'Сотрудники', icon: 'user', roles: ['director', 'manager', 'admin'], group: 'Управление' },
-  { to: '/audit', label: 'Журнал действий', icon: 'lock', roles: ['director', 'manager', 'admin'], group: 'Управление' },
-  { to: '/amocrm', label: 'Интеграция amoCRM', icon: 'key', roles: ['director'], group: 'Управление' },
+  { to: '/employees', label: 'Сотрудники', icon: 'user', roles: ['director', 'manager', 'admin'], group: 'Команда' },
+  { to: '/branches', label: 'Филиалы', icon: 'building', roles: OFFICE, group: 'Команда' },
+  { to: '/audit', label: 'Журнал действий', icon: 'lock', roles: ['director', 'manager', 'admin'], group: 'Команда' },
+  { to: '/amocrm', label: 'Интеграция amoCRM', icon: 'key', roles: ['director'], group: 'Команда' },
 ]
+// Слева — разделы, внутри раздела — вкладки. Короткие подписи вкладок.
+const SECTION_ICON: Record<string, IconName> = { Клиенты: 'users', Занятия: 'calendar', Деньги: 'layers', Команда: 'building' }
+const SHORT: Record<string, string> = { 'Аналитика и LTV': 'Аналитика', 'Аренда и коммунальные': 'Аренда', 'Смены сотрудников': 'Смены', 'Журнал действий': 'Журнал', 'Интеграция amoCRM': 'amoCRM', Медстраховка: 'Страховка', 'Доп. расходы': 'Расходы' }
 export const homeOf = (r: Role) => (r === 'director' || r === 'manager' || r === 'admin' ? '/' : '/profile')
 
 export default function Layout() {
@@ -71,21 +74,25 @@ export default function Layout() {
       clearInterval(t)
     }
   }, [me.id, me.role, loc.pathname])
+  const [meOpen, setMeOpen] = useState(false)
+  useEffect(() => setMeOpen(false), [loc.pathname])
   const items = MENU.filter((m) => m.roles.includes(me.role))
-  const title = items.find((m) => (m.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(m.to)))?.label ?? ''
-  // Разделы меню (как в amoCRM): заголовок сворачивает раздел, раздел с открытой страницей всегда раскрыт.
-  const groups: [string, MenuItem[]][] = []
+  const cur = items.find((m) => (m.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(m.to)))
+  // Пункты слева: страница без раздела — сама по себе, раздел — одной строкой (ведёт на первую вкладку). «me» — в меню под аватаркой.
+  const side: { key: string; to: string; label: string; icon: IconName; list: MenuItem[] }[] = []
   for (const m of items) {
-    const last = groups[groups.length - 1]
-    if (last?.[0] === m.group) last[1].push(m)
-    else groups.push([m.group, [m]])
+    if (m.group === 'me') continue
+    if (!m.group) side.push({ key: m.to, to: m.to, label: m.label, icon: m.icon, list: [m] })
+    else {
+      const s = side.find((x) => x.key === m.group)
+      if (s) s.list.push(m)
+      else side.push({ key: m.group, to: m.to, label: m.group, icon: SECTION_ICON[m.group] ?? m.icon, list: [m] })
+    }
   }
-  const [closed, setClosed] = useState<string[]>(() => JSON.parse(localStorage.getItem('dt_closed') || '[]'))
-  const toggle = (g: string) => {
-    const next = closed.includes(g) ? closed.filter((x) => x !== g) : [...closed, g]
-    setClosed(next)
-    localStorage.setItem('dt_closed', JSON.stringify(next))
-  }
+  const section = side.find((s) => s.list.includes(cur!))
+  const tabs = section && section.list.length > 1 ? section.list : null
+  const title = section && section.key !== cur?.to ? section.label : cur?.label ?? ''
+  const meItems = items.filter((m) => m.group === 'me')
 
   return (
     <div className={'shell' + (mini ? ' mini' : '') + (open ? ' open' : '')}>
@@ -96,26 +103,15 @@ export default function Layout() {
             DJIGIT TAU<span>CRM</span>
           </b>
         </div>
-        <nav>
-          {groups.map(([g, list]) => {
-            const shut = !!g && closed.includes(g) && !list.some((m) => m.label === title)
+        <nav className="nav5">
+          {side.map((s) => {
+            const n = s.list.reduce((t, m) => t + (cnt[m.to] ?? 0), 0)
             return (
-              <div key={g || '-'} className="nav-group">
-                {g && (
-                  <button className="nav-head" onClick={() => toggle(g)} aria-expanded={!shut}>
-                    {g}
-                    <Icon name="chevron" size={14} />
-                  </button>
-                )}
-                {!shut &&
-                  list.map((m) => (
-                    <NavLink key={m.to} to={m.to} end={m.to === '/'} title={m.label} onClick={() => setOpen(false)}>
-                      <Icon name={m.icon} />
-                      <span>{m.label}</span>
-                      {cnt[m.to] ? <b className="nav-cnt" title={m.to === '/attendance' ? 'Занятий без отметок за 30 дней' : 'Новые заявки и прошедшие неотмеченные пробники'}>{cnt[m.to]}</b> : null}
-                    </NavLink>
-                  ))}
-              </div>
+              <NavLink key={s.key} to={s.to} end={s.to === '/'} title={s.label} className={() => (s === section ? 'active' : '')} onClick={() => setOpen(false)}>
+                <Icon name={s.icon} />
+                <span>{s.label}</span>
+                {n ? <b className="nav-cnt">{n}</b> : null}
+              </NavLink>
             )
           })}
         </nav>
@@ -146,14 +142,38 @@ export default function Layout() {
           <h2>{title}</h2>
           <GlobalSearch />
           <ThemeToggle />
-          <div className="me">
-            <span className="avatar">{me.photo_url ? <img src={me.photo_url} alt="" /> : initials(me.full_name)}</span>
-            <div>
-              <b>{me.full_name}</b>
-              <small>{ROLE_LABEL[me.role]}</small>
-            </div>
+          <div className="me-wrap">
+            <button className="me" onClick={() => setMeOpen(!meOpen)} aria-expanded={meOpen} aria-label="Меню профиля">
+              <span className="avatar">{me.photo_url ? <img src={me.photo_url} alt="" /> : initials(me.full_name)}</span>
+              <div>
+                <b>{me.full_name}</b>
+                <small>{ROLE_LABEL[me.role]} ▾</small>
+              </div>
+            </button>
+            {meOpen && (
+              <div className="me-menu" role="menu">
+                {meItems.map((m) => (
+                  <NavLink key={m.to} to={m.to} role="menuitem">
+                    <Icon name={m.icon} /> {m.label}
+                  </NavLink>
+                ))}
+                <button role="menuitem" onClick={signOut}>
+                  <Icon name="out" /> Выйти
+                </button>
+              </div>
+            )}
           </div>
         </header>
+        {tabs && (
+          <nav className="tabs5" aria-label={section!.label}>
+            {tabs.map((m) => (
+              <NavLink key={m.to} to={m.to} end={m.to === '/'}>
+                {SHORT[m.label] ?? m.label}
+                {cnt[m.to] ? <b className="nav-cnt">{cnt[m.to]}</b> : null}
+              </NavLink>
+            ))}
+          </nav>
+        )}
         <div className="content">
           <Outlet />
         </div>
