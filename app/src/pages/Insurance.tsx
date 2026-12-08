@@ -22,7 +22,7 @@ type Draft = { id?: string; profile_id: string; branch_id: string; provider: str
 
 export default function Insurance() {
   const me = useMe()
-  const boss = me.role === 'director' || me.role === 'manager'
+  const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
   const [draft, setDraft] = useState<Draft | null>(null)
   const { data, loading, error, reload } = useLoad(async () => {
     const [rows, branches, staff] = await Promise.all([

@@ -10,7 +10,7 @@ export type MenuItem = { to: string; label: string; icon: IconName; roles: Role[
 const ALL: Role[] = ['director', 'manager', 'admin', 'sales', 'trainer']
 const OFFICE: Role[] = ['director', 'manager', 'admin']
 export const MENU: MenuItem[] = [
-  { to: '/', label: 'Главная', icon: 'home', roles: ['director', 'manager'], group: '' },
+  { to: '/', label: 'Главная', icon: 'home', roles: ['director', 'manager', 'admin'], group: '' },
   { to: '/profile', label: 'Профиль', icon: 'user', roles: ALL, group: '' },
   { to: '/shift', label: 'Смена', icon: 'clock', roles: ['manager', 'admin', 'sales', 'trainer'], group: '' },
   { to: '/trials', label: 'Пробники', icon: 'funnel', roles: ['sales'], group: '' },
@@ -25,18 +25,18 @@ export const MENU: MenuItem[] = [
   { to: '/shifts', label: 'Смены сотрудников', icon: 'clock', roles: OFFICE, group: 'Занятия' },
   { to: '/payments', label: 'Оплаты', icon: 'check', roles: OFFICE, group: 'Деньги' },
   { to: '/finance', label: 'Финансы', icon: 'layers', roles: OFFICE, group: 'Деньги' },
-  { to: '/analytics', label: 'Аналитика и LTV', icon: 'funnel', roles: ['director', 'manager'], group: 'Деньги' },
+  { to: '/analytics', label: 'Аналитика и LTV', icon: 'funnel', roles: ['director', 'manager', 'admin'], group: 'Деньги' },
   { to: '/salaries', label: 'Зарплаты', icon: 'user', roles: OFFICE, group: 'Деньги' },
   { to: '/rent', label: 'Аренда и коммунальные', icon: 'building', roles: OFFICE, group: 'Деньги' },
   { to: '/expenses', label: 'Доп. расходы', icon: 'layers', roles: OFFICE, group: 'Деньги' },
   { to: '/insurance', label: 'Медстраховка', icon: 'plus', roles: OFFICE, group: 'Деньги' },
   { to: '/fines', label: 'Штрафы', icon: 'x', roles: OFFICE, group: 'Деньги' },
   { to: '/branches', label: 'Филиалы', icon: 'building', roles: OFFICE, group: 'Управление' },
-  { to: '/employees', label: 'Сотрудники', icon: 'user', roles: ['director', 'manager'], group: 'Управление' },
-  { to: '/audit', label: 'Журнал действий', icon: 'lock', roles: ['director', 'manager'], group: 'Управление' },
+  { to: '/employees', label: 'Сотрудники', icon: 'user', roles: ['director', 'manager', 'admin'], group: 'Управление' },
+  { to: '/audit', label: 'Журнал действий', icon: 'lock', roles: ['director', 'manager', 'admin'], group: 'Управление' },
   { to: '/amocrm', label: 'Интеграция amoCRM', icon: 'key', roles: ['director'], group: 'Управление' },
 ]
-export const homeOf = (r: Role) => (r === 'director' || r === 'manager' ? '/' : '/profile')
+export const homeOf = (r: Role) => (r === 'director' || r === 'manager' || r === 'admin' ? '/' : '/profile')
 
 export default function Layout() {
   const me = useMe()

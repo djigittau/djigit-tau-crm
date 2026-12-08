@@ -29,7 +29,7 @@ const STATUS = { draft: 'Черновик', approved: 'Утверждено', pa
 // Остальные: оклад по филиалу + бонусы − штрафы. Считает база (accrue_salaries, миграция 0013).
 export default function Salaries() {
   const me = useMe()
-  const boss = me.role === 'director' || me.role === 'manager'
+  const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
   const [month, setMonth] = useState(thisMonth())
   const [branchF, setBranchF] = useState('')
   const [pay, setPay] = useState<{ acc: Acc; amount: string; method: string; date: string; key: string } | null>(null)

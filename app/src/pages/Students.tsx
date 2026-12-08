@@ -54,7 +54,7 @@ export default function Students() {
   const [card, setCard] = useState<Row | null>(null)
   const [selling, setSelling] = useState<Row | null>(null)
   const [params, setParams] = useSearchParams()
-  const boss = me.role === 'director' || me.role === 'manager'
+  const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
   // Разбор оплаты: «Без абонемента» и «Абонемент без срока» (#/students?f=nosub с «Главной»).
   useEffect(() => {
     const v = params.get('f')
@@ -644,7 +644,7 @@ function SalesHistory({ studentId }: { studentId: string }) {
                     ) : (
                       paid < s.amount_due && !s.payments.some((p) => p.kind === 'refund') && <small className="danger-text block">долг {money(s.amount_due - paid)}</small>
                     )}
-                    {(me.role === 'director' || me.role === 'manager') && paid > 0 && (
+                    {(me.role === 'director' || me.role === 'manager' || me.role === 'admin') && paid > 0 && (
                       <button
                         className="btn ghost sm"
                         onClick={() => setRefund({ sale: s, max: paid, amount: String(paid), method: s.payments.find((p) => p.kind === 'payment')?.method ?? 'cash', reason: '', key: crypto.randomUUID() })}

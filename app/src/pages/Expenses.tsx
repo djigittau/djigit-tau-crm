@@ -25,7 +25,7 @@ const OWN_PAGES = ['salary', 'insurance', 'bonus']
 // only — коды статей для страницы «Аренда и коммунальные»; без него — все прочие расходы.
 export default function Expenses({ only, title = 'Расходы' }: { only?: string[]; title?: string }) {
   const me = useMe()
-  const boss = me.role === 'director' || me.role === 'manager'
+  const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
   const [month, setMonth] = useState(thisMonth())
   const [branchF, setBranchF] = useState('')
   const [catF, setCatF] = useState('')
