@@ -4,6 +4,7 @@ import { useAuth, useMe } from './lib/auth'
 import { Icon, initials, ThemeToggle, act, toast, type IconName } from './lib/ui'
 import { ROLE_LABEL, sb, type Role } from './lib/supabase'
 import GlobalSearch from './GlobalSearch'
+import ImportExcel from './pages/ImportExcel'
 
 // Меню зависит от роли. Пункты добавляются по мере готовности этапов — неработающих разделов нет.
 export type MenuItem = { to: string; label: string; icon: IconName; roles: Role[]; group: string }
@@ -76,6 +77,7 @@ export default function Layout() {
   }, [me.id, me.role, loc.pathname])
   const [meOpen, setMeOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [importing, setImporting] = useState(false)
   useEffect(() => setMeOpen(false), [loc.pathname])
   const items = MENU.filter((m) => m.roles.includes(me.role))
   const cur = items.find((m) => (m.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(m.to)))
@@ -159,6 +161,11 @@ export default function Layout() {
                   </NavLink>
                 ))}
                 {me.role === 'director' && (
+                  <button role="menuitem" onClick={() => { setMeOpen(false); setImporting(true) }}>
+                    <Icon name="plus" /> Загрузить из Excel
+                  </button>
+                )}
+                {me.role === 'director' && (
                   <button role="menuitem" disabled={exporting} onClick={async () => {
                     setExporting(true)
                     await act(async () => { const { exportAll } = await import('./pages/ExportExcel'); toast('Файл готов — ' + (await exportAll())) })
@@ -187,6 +194,7 @@ export default function Layout() {
         <div className="content">
           <Outlet />
         </div>
+        {importing && <ImportExcel onClose={() => setImporting(false)} />}
       </main>
     </div>
   )

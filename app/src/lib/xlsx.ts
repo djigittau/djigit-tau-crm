@@ -94,3 +94,63 @@ export function download(blob: Blob, name: string) {
   a.remove()
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
 }
+
+// ---------- чтение .xlsx (Excel, Numbers, Google Таблицы) ----------
+async function unzip(buf: ArrayBuffer): Promise<Map<string, Uint8Array>> {
+  const v = new DataView(buf)
+  let e = buf.byteLength - 22
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--
+  if (e < 0) throw new Error('Это не файл Excel (.xlsx)')
+  const n = v.getUint16(e + 10, true)
+  let p = v.getUint32(e + 16, true)
+  const dec = new TextDecoder()
+  const out = new Map<string, Uint8Array>()
+  for (let i = 0; i < n; i++) {
+    const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true)
+    const nlen = v.getUint16(p + 28, true), xlen = v.getUint16(p + 30, true), clen = v.getUint16(p + 32, true), loc = v.getUint32(p + 42, true)
+    const name = dec.decode(new Uint8Array(buf, p + 46, nlen))
+    const start = loc + 30 + v.getUint16(loc + 26, true) + v.getUint16(loc + 28, true)
+    const raw = new Uint8Array(buf, start, csize)
+    if (method === 0) out.set(name, raw)
+    else if (method === 8) out.set(name, new Uint8Array(await new Response(new Blob([raw as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()))
+    p += 46 + nlen + xlen + clen
+  }
+  return out
+}
+
+// Листы файла: имя → строки (значения как в ячейках: число или текст).
+export async function readXlsx(file: Blob): Promise<Sheet[]> {
+  const files = await unzip(await file.arrayBuffer())
+  const dec = new TextDecoder()
+  const xml = (name: string) => (files.has(name) ? new DOMParser().parseFromString(dec.decode(files.get(name)!), 'application/xml') : null)
+  const tag = (el: Element | Document, t: string) => Array.from(el.getElementsByTagNameNS('*', t))
+  const shared = (() => { const d = xml('xl/sharedStrings.xml'); return d ? tag(d, 'si').map((si) => tag(si, 't').map((t) => t.textContent ?? '').join('')) : [] })()
+  const wb = xml('xl/workbook.xml')
+  const rels = xml('xl/_rels/workbook.xml.rels')
+  if (!wb || !rels) throw new Error('Это не файл Excel (.xlsx)')
+  const target = new Map(tag(rels, 'Relationship').map((r) => [r.getAttribute('Id'), r.getAttribute('Target') ?? '']))
+  const colIdx = (ref: string) => { let c = 0; for (const ch of ref.replace(/\d+$/, '')) c = c * 26 + ch.charCodeAt(0) - 64; return c - 1 }
+  return tag(wb, 'sheet').map((s) => {
+    const rid = s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') ?? s.getAttribute('r:id')
+    let t = target.get(rid) ?? ''
+    t = t.startsWith('/') ? t.slice(1) : 'xl/' + t
+    const d = xml(t)
+    const rows: Cell[][] = []
+    if (d) for (const r of tag(d, 'row')) {
+      const ri = Number(r.getAttribute('r') ?? rows.length + 1) - 1
+      const row: Cell[] = []
+      tag(r, 'c').forEach((c, k) => {
+        const ref = c.getAttribute('r'), type = c.getAttribute('t')
+        const vEl = tag(c, 'v')[0]
+        let val: Cell = vEl?.textContent ?? null
+        if (type === 's') val = shared[Number(val)] ?? ''
+        else if (type === 'inlineStr') val = tag(c, 't').map((x) => x.textContent ?? '').join('')
+        else if (type === 'b') val = val === '1' ? 'TRUE' : 'FALSE'
+        else if (type !== 'str' && val != null && val !== '' && !isNaN(Number(val))) val = Number(val)
+        row[ref ? colIdx(ref) : k] = val
+      })
+      rows[ri] = row
+    }
+    return { name: s.getAttribute('name') ?? '', rows: Array.from(rows, (r) => r ?? []) }
+  })
+}
