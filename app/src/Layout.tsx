@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth, useMe } from './lib/auth'
-import { Icon, initials, ThemeToggle, type IconName } from './lib/ui'
+import { Icon, initials, ThemeToggle, act, toast, type IconName } from './lib/ui'
 import { ROLE_LABEL, sb, type Role } from './lib/supabase'
 import GlobalSearch from './GlobalSearch'
 
@@ -75,6 +75,7 @@ export default function Layout() {
     }
   }, [me.id, me.role, loc.pathname])
   const [meOpen, setMeOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
   useEffect(() => setMeOpen(false), [loc.pathname])
   const items = MENU.filter((m) => m.roles.includes(me.role))
   const cur = items.find((m) => (m.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(m.to)))
@@ -157,6 +158,15 @@ export default function Layout() {
                     <Icon name={m.icon} /> {m.label}
                   </NavLink>
                 ))}
+                {me.role === 'director' && (
+                  <button role="menuitem" disabled={exporting} onClick={async () => {
+                    setExporting(true)
+                    await act(async () => { const { exportAll } = await import('./pages/ExportExcel'); toast('Файл готов — ' + (await exportAll())) })
+                    setExporting(false)
+                  }}>
+                    <Icon name="layers" /> {exporting ? 'Готовлю файл…' : 'Выгрузить в Excel'}
+                  </button>
+                )}
                 <button role="menuitem" onClick={signOut}>
                   <Icon name="out" /> Выйти
                 </button>
