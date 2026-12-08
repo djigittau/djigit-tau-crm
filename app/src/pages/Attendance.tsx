@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Icon, act, TZ } from '../lib/ui'
@@ -28,7 +29,8 @@ const dayRange = (d: string) => [new Date(`${d}T00:00:00+05:00`).toISOString(), 
 function Mark() {
   const me = useMe()
   const [day, setDay] = useState(today())
-  const [lessonId, setLessonId] = useState('')
+  const [params] = useSearchParams()
+  const [lessonId, setLessonId] = useState(params.get('lesson') ?? '') // с «Главной»: открыть конкретное занятие сегодня
 
   const lessons = useLoad(async () => {
     const [from, to] = dayRange(day)

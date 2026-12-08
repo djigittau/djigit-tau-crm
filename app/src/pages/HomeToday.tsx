@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { sb } from '../lib/supabase'
 import { useLoad, must, fetchAll, State, money, TZ } from '../lib/ui'
 import { today } from '../lib/refs'
+import { TodaySheet, WeekSheet, LessonsSheet, LeadsSheet, type Pay, type Lead, type SaleRow } from './HomeSheets'
 
 // Блок «Главной» (директор, управляющий): сводка дня, «Требует внимания», занятия сегодня и светофор филиалов.
 // Всё считается по базе, права — RLS.
@@ -22,6 +23,7 @@ const lessonSel = 'id, branch_id, group_id, starts_at, status, groups(name), tra
 export default function HomeToday() {
   const [onlyBad, setOnlyBad] = useState(false)
   const [branch, setBranch] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<'today' | 'week' | 'lessons' | 'leads' | null>(null)
   const { data, loading, error } = useLoad(async () => {
     const t = today()
     const now = new Date().toISOString()
@@ -29,12 +31,30 @@ export default function HomeToday() {
       sb.from('branches').select('id, name, address, hours').eq('is_active', true).order('name').then(must),
       sb.from('lessons').select(lessonSel).gte('starts_at', dayStart(t)).lt('starts_at', dayStart(shift(t, 1))).neq('status', 'cancelled').order('starts_at').then(must),
       fetchAll<Les>((a, b) => sb.from('lessons').select(lessonSel).gte('starts_at', dayStart(shift(t, -30))).lt('starts_at', now).neq('status', 'cancelled').order('id').range(a, b)),
-      fetchAll<{ amount: number; kind: string; paid_at: string; branch_id: string }>((a, b) =>
-        sb.from('payments').select('amount, kind, paid_at, branch_id').gte('paid_at', dayStart(shift(t, -6))).order('id').range(a, b),
+      fetchAll<Pay>((a, b) =>
+        sb
+          .from('payments')
+          .select('id, amount, kind, method, paid_at, branch_id, comment, student:students(full_name), received:profiles!payments_received_by_fkey(full_name), sale:sales(title)')
+          .gte('paid_at', dayStart(shift(t, -6)))
+          .order('id')
+          .range(a, b),
       ),
       fetchAll<{ id: string; branch_id: string | null }>((a, b) => sb.from('trial_leads').select('id, branch_id').eq('status', 'booked').lt('trial_at', now).order('id').range(a, b)),
-      sb.from('trial_leads').select('id', { count: 'exact', head: true }).gte('created_at', dayStart(t)),
-      sb.from('sales').select('id', { count: 'exact', head: true }).gte('created_at', dayStart(t)),
+      sb
+        .from('trial_leads')
+        .select('id, child_name, parent_name, phone, branch_id, status, trial_at, created_at, manager:profiles!trial_leads_manager_id_fkey(full_name)')
+        .gte('created_at', dayStart(t))
+        .order('created_at', { ascending: false })
+        .then(must),
+      // без менеджера — абонементы из импорта таблицы, это не продажи дня
+      sb
+        .from('sales')
+        .select('id, created_at, title, amount_due, branch_id, student:students(full_name), manager:profiles!sales_manager_id_fkey(full_name)')
+        .eq('status', 'active')
+        .not('manager_id', 'is', null)
+        .gte('created_at', dayStart(t))
+        .order('created_at', { ascending: false })
+        .then(must),
       fetchAll<{ id: string; branch_id: string; pay_exempt_until: string | null; sales: { valid_from: string; valid_to: string | null; status: string }[] }>((a, b) =>
         sb.from('students').select('id, branch_id, pay_exempt_until, sales(valid_from, valid_to, status)').eq('status', 'active').order('id').range(a, b),
       ),
@@ -46,8 +66,8 @@ export default function HomeToday() {
       past: past.filter((l) => !marked(l)),
       pays,
       trials,
-      leadsToday: leadsToday.count ?? 0,
-      salesToday: salesToday.count ?? 0,
+      leadsToday: leadsToday as unknown as Lead[],
+      salesToday: salesToday as unknown as SaleRow[],
       students,
     }
   }, [])
@@ -63,6 +83,8 @@ export default function HomeToday() {
   const sum = (list: typeof d.pays) => list.reduce((s, p) => s + (p.kind === 'refund' ? -1 : 1) * Number(p.amount), 0)
   const pays = d.pays.filter((p) => inB(p.branch_id))
   const payToday = pays.filter((p) => p.paid_at >= dayStart(d.t))
+  const bName = (id: string | null) => d.branches.find((b) => b.id === id)?.name ?? '—'
+  const named = (p: Pay) => ({ ...p, branch: bName(p.branch_id) })
   const lessons = d.lessons.filter((l) => inB(l.branch_id))
   const past = d.past.filter((l) => inB(l.branch_id))
   const trials = d.trials.filter((x) => inB(x.branch_id))
@@ -107,30 +129,35 @@ export default function HomeToday() {
         </div>
       )}
       <div className="kpis" style={{ marginBottom: 14 }}>
-        <div className="card kpi">
+        <button className="card kpi tile" onClick={() => setSheet('today')}>
           <span>Оплачено сегодня</span>
           <b>{money(sum(payToday))}</b>
-          <small className="muted">{payToday.filter((p) => p.kind !== 'refund').length} оплат</small>
-        </div>
-        <div className="card kpi">
+          <small className="muted">{payToday.filter((p) => p.kind !== 'refund').length} оплат · подробнее ›</small>
+        </button>
+        <button className="card kpi tile" onClick={() => setSheet('week')}>
           <span>За 7 дней</span>
           <b>{money(sum(pays))}</b>
-        </div>
-        <div className="card kpi">
+          <small className="muted">{pays.filter((p) => p.kind !== 'refund').length} оплат · подробнее ›</small>
+        </button>
+        <button className="card kpi tile" onClick={() => setSheet('lessons')}>
           <span>Занятий сегодня</span>
           <b>{lessons.length}</b>
           <small className="muted">
-            отмечено {lessons.filter(marked).length} из {lessons.length}
+            отмечено {lessons.filter(marked).length} из {lessons.length} ›
           </small>
-        </div>
+        </button>
         {!branch && (
-          <div className="card kpi">
+          <button className="card kpi tile" onClick={() => setSheet('leads')}>
             <span>Новых заявок</span>
-            <b>{d.leadsToday}</b>
-            <small className="muted">продаж сегодня: {d.salesToday}</small>
-          </div>
+            <b>{d.leadsToday.length}</b>
+            <small className="muted">продаж сегодня: {d.salesToday.length} ›</small>
+          </button>
         )}
       </div>
+      {sheet === 'today' && <TodaySheet list={payToday.map(named)} onClose={() => setSheet(null)} />}
+      {sheet === 'week' && <WeekSheet list={pays.map(named)} onClose={() => setSheet(null)} />}
+      {sheet === 'lessons' && <LessonsSheet list={lessons} branchName={bName} onClose={() => setSheet(null)} />}
+      {sheet === 'leads' && <LeadsSheet leads={d.leadsToday} sales={d.salesToday} branchName={bName} onClose={() => setSheet(null)} />}
 
       <div className="today-cols">
         <section className="card">
