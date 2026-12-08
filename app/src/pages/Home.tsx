@@ -4,6 +4,7 @@ import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, fetchAll, State, PageHead, Empty, fmtDateTime, money } from '../lib/ui'
 import HomeToday from './HomeToday'
+import HomeSales from './HomeSales'
 import { thisMonth, monthBounds } from '../lib/refs'
 
 type OpenShift = { id: string; started_at: string; profiles: { full_name: string } | null; branches: { name: string } | null }
@@ -48,6 +49,7 @@ export default function Home() {
         )}
       </State>
       <HomeToday />
+      <HomeSales />
       <MonthMoney />
       {data && (
         <section className="card">

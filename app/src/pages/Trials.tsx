@@ -284,6 +284,7 @@ function SalesReport({ leads, stats, bounds, branch, manager }: { leads: Lead[];
       .from('sales')
       .select('id, created_at, manager_id, title, amount_due, branch_id, manager:profiles!sales_manager_id_fkey(full_name), student:students(full_name), branch:branches(name), payments(amount, kind)')
       .eq('status', 'active')
+      .not('manager_id', 'is', null) // без менеджера — абонементы из импорта таблицы, это не продажи отдела
       .order('created_at')
     if (bounds) q = q.gte('created_at', bounds[0]).lt('created_at', bounds[1])
     return must(await q) as unknown as RepSale[]
