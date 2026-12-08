@@ -575,13 +575,19 @@ function AttendanceHistory({ studentId }: { studentId: string }) {
 
 // Абонементы и оплаты ученика. Остаток занятий = занятий в абонементе − посещённых с даты начала.
 // Возврат — отдельная запись (платёж не удаляется); оформляет директор или управляющий, база проверяет сумму и права.
-type Sale = { id: string; branch_id: string; title: string; lessons_total: number | null; amount_due: number; valid_from: string; status: string; payments: { amount: number; method: string; paid_at: string; kind: string; comment: string | null }[] }
+type Pay = { id: string; amount: number; method: string; paid_at: string; kind: string; comment: string | null }
+type Sale = { id: string; branch_id: string; title: string; lessons_total: number | null; price: number; discount: number; amount_due: number; valid_from: string; valid_to: string | null; status: string; payments: Pay[] }
+type EditPay = { id: string; amount: string; method: string; date: string; was: string; comment: string }
+type EditSale = { sale: Sale; title: string; lessons: string; price: string; discount: string; from: string; to: string; pays: EditPay[] }
+const almatyDate = (t: string) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
 function SalesHistory({ studentId }: { studentId: string }) {
   const me = useMe()
+  const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
   const [refund, setRefund] = useState<{ sale: Sale; max: number; amount: string; method: string; reason: string; key: string } | null>(null)
+  const [edit, setEdit] = useState<EditSale | null>(null)
   const { data, reload } = useLoad(async () => {
     const [sales, visits] = await Promise.all([
-      sb.from('sales').select('id, branch_id, title, lessons_total, amount_due, valid_from, status, created_at, payments(amount, method, paid_at, kind, comment)').eq('student_id', studentId).order('created_at', { ascending: false }).then(must),
+      sb.from('sales').select('id, branch_id, title, lessons_total, price, discount, amount_due, valid_from, valid_to, status, created_at, payments(id, amount, method, paid_at, kind, comment)').eq('student_id', studentId).order('created_at', { ascending: false }).then(must),
       sb.from('attendance').select('status, lessons!inner(starts_at)').eq('student_id', studentId).in('status', ['present', 'makeup']).then(must),
     ])
     return {
@@ -610,6 +616,38 @@ function SalesHistory({ studentId }: { studentId: string }) {
     }, 'Возврат оформлен')
     if (ok) {
       setRefund(null)
+      reload()
+    }
+  }
+
+  function openEdit(s: Sale) {
+    setEdit({
+      sale: s, title: s.title, lessons: s.lessons_total ? String(s.lessons_total) : '', price: String(s.price), discount: String(s.discount),
+      from: s.valid_from, to: s.valid_to ?? '',
+      pays: s.payments.filter((p) => p.kind === 'payment').map((p) => ({ id: p.id, amount: String(p.amount), method: p.method, date: almatyDate(p.paid_at), was: almatyDate(p.paid_at), comment: p.comment ?? '' })),
+    })
+  }
+
+  // Изменения пишутся в журнал действий триггером базы; оплаты не удаляются — только правятся или возвращаются.
+  async function saveEdit() {
+    if (!edit) return
+    const ok = await act(async () => {
+      const price = Number(edit.price), discount = Number(edit.discount || 0), n = edit.lessons ? Number(edit.lessons) : null
+      if (!edit.title.trim()) throw new Error('Укажите название абонемента')
+      if (!(price >= 0) || !(discount >= 0) || discount > price) throw new Error('Проверьте цену и скидку')
+      if (n != null && !(n > 0)) throw new Error('Количество занятий должно быть больше нуля')
+      if (!edit.from) throw new Error('Укажите дату начала')
+      if (edit.to && edit.to < edit.from) throw new Error('Дата окончания раньше даты начала')
+      for (const p of edit.pays) if (!(Number(p.amount) > 0) || !p.date) throw new Error('У каждой оплаты нужна сумма больше нуля и дата')
+      must(await sb.from('sales').update({ title: edit.title.trim(), lessons_total: n, price, discount, valid_from: edit.from, valid_to: edit.to || null }).eq('id', edit.sale.id))
+      for (const p of edit.pays) {
+        const row: Record<string, unknown> = { amount: Number(p.amount), method: p.method, comment: p.comment.trim() || null }
+        if (p.date !== p.was) row.paid_at = `${p.date}T12:00:00+05:00`
+        must(await sb.from('payments').update(row).eq('id', p.id))
+      }
+    }, 'Абонемент и оплаты сохранены')
+    if (ok) {
+      setEdit(null)
       reload()
     }
   }
@@ -644,7 +682,12 @@ function SalesHistory({ studentId }: { studentId: string }) {
                     ) : (
                       paid < s.amount_due && !s.payments.some((p) => p.kind === 'refund') && <small className="danger-text block">долг {money(s.amount_due - paid)}</small>
                     )}
-                    {(me.role === 'director' || me.role === 'manager' || me.role === 'admin') && paid > 0 && (
+                    {boss && (
+                      <button className="btn ghost sm" onClick={() => openEdit(s)}>
+                        Изменить
+                      </button>
+                    )}
+                    {boss && paid > 0 && (
                       <button
                         className="btn ghost sm"
                         onClick={() => setRefund({ sale: s, max: paid, amount: String(paid), method: s.payments.find((p) => p.kind === 'payment')?.method ?? 'cash', reason: '', key: crypto.randomUUID() })}
@@ -693,6 +736,72 @@ function SalesHistory({ studentId }: { studentId: string }) {
               <input value={refund.reason} onChange={(e) => setRefund({ ...refund, reason: e.target.value })} placeholder="Переезд, болезнь…" />
             </Field>
           </div>
+        </Modal>
+      )}
+      {edit && (
+        <Modal
+          title="Изменить абонемент и оплаты"
+          onClose={() => setEdit(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setEdit(null)}>
+                Отмена
+              </button>
+              <button className="btn" onClick={saveEdit}>
+                Сохранить
+              </button>
+            </>
+          }
+        >
+          <div className="form-grid">
+            <Field label="Название" full>
+              <input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
+            </Field>
+            <Field label="Занятий" hint="пусто — без ограничения">
+              <input type="number" min={1} value={edit.lessons} onChange={(e) => setEdit({ ...edit, lessons: e.target.value })} />
+            </Field>
+            <Field label="Цена, ₸">
+              <input type="number" min={0} value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} />
+            </Field>
+            <Field label="Скидка, ₸">
+              <input type="number" min={0} value={edit.discount} onChange={(e) => setEdit({ ...edit, discount: e.target.value })} />
+            </Field>
+            <Field label="Действует с">
+              <input type="date" value={edit.from} onChange={(e) => setEdit({ ...edit, from: e.target.value })} />
+            </Field>
+            <Field label="Действует до">
+              <input type="date" value={edit.to} onChange={(e) => setEdit({ ...edit, to: e.target.value })} />
+            </Field>
+          </div>
+          {edit.pays.map((p, i) => {
+            const set = (v: Partial<EditPay>) => setEdit({ ...edit, pays: edit.pays.map((x, j) => (j === i ? { ...x, ...v } : x)) })
+            return (
+              <div key={p.id}>
+                <h4 style={{ margin: '14px 0 6px' }}>Оплата {edit.pays.length > 1 ? i + 1 : ''}</h4>
+                <div className="form-grid">
+                  <Field label="Сумма, ₸">
+                    <input type="number" min={1} value={p.amount} onChange={(e) => set({ amount: e.target.value })} />
+                  </Field>
+                  <Field label="Способ">
+                    <select value={p.method} onChange={(e) => set({ method: e.target.value })}>
+                      {Object.entries(METHODS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Дата оплаты">
+                    <input type="date" value={p.date} max={today()} onChange={(e) => set({ date: e.target.value })} />
+                  </Field>
+                  <Field label="Комментарий">
+                    <input value={p.comment} onChange={(e) => set({ comment: e.target.value })} />
+                  </Field>
+                </div>
+              </div>
+            )
+          })}
+          {!edit.pays.length && <p className="muted">Оплат по абонементу нет — внесите оплату через «Продать / оплатить».</p>}
         </Modal>
       )}
     </>
