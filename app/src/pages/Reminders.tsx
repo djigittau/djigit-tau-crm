@@ -76,14 +76,16 @@ export default function Reminders() {
   // сегодня — задачи на сегодня и просроченные; другой день — задачи на этот день
   const tasks = (l: Lead) => l.trial_events.filter((e) => e.kind === 'task' && !e.done && e.due_at && (isToday ? day(e.due_at) <= today : day(e.due_at) === pick))
   const leads = data ?? []
+  // по дате и времени пробного: раньше — выше
+  const byTrial = (a: Lead, b: Lead) => (a.trial_at ?? '').localeCompare(b.trial_at ?? '')
   const lists: Record<Kind, Lead[]> = {
     task: leads.filter((l) => tasks(l).length),
     // день в день: пробное в выбранную дату (сегодня — ещё не начавшиеся)
-    booked: leads.filter((l) => l.status === 'booked' && l.trial_at && day(l.trial_at) === pick && (!isToday || new Date(l.trial_at).getTime() > Date.now()) && !sentToday(l)),
+    booked: leads.filter((l) => l.status === 'booked' && l.trial_at && day(l.trial_at) === pick && (!isToday || new Date(l.trial_at).getTime() > Date.now()) && !sentToday(l)).sort(byTrial),
     // остальные разделы — работа на сегодня, на другие даты не показываются
     new: isToday ? leads.filter((l) => l.status === 'new' && !sentToday(l)) : [],
-    missed: isToday ? leads.filter((l) => l.status === 'booked' && l.trial_at && new Date(l.trial_at).getTime() <= Date.now() && !sentToday(l)) : [],
-    noshow: isToday ? leads.filter((l) => l.status === 'no_show' && !sentToday(l)) : [],
+    missed: isToday ? leads.filter((l) => l.status === 'booked' && l.trial_at && new Date(l.trial_at).getTime() <= Date.now() && !sentToday(l)).sort(byTrial) : [],
+    noshow: isToday ? leads.filter((l) => l.status === 'no_show' && !sentToday(l)).sort(byTrial) : [],
     attended: isToday ? leads.filter((l) => l.status === 'attended' && !sentToday(l)) : [],
     thinking: isToday ? leads.filter((l) => l.status === 'thinking' && !sentToday(l)) : [],
   }
