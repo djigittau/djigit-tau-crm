@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { sb } from '../lib/supabase'
 import { useLoad, must, State, Empty, PageHead, money, fmtDate } from '../lib/ui'
 import { monthBounds } from '../lib/refs'
@@ -37,7 +37,7 @@ export function MonthNav({ month, setMonth }: { month: string; setMonth: (m: str
 
 // Расшифровка зарплаты тренера: группы → ученики, кто сколько и когда оплатил, его процент.
 // Считает база (trainer_salary_detail, миграция 0039) — та же логика, что в начислениях.
-export default function TrainerSalary({ id, month, setMonth, onBack }: { id: string; month: string; setMonth: (m: string) => void; onBack: () => void }) {
+export default function TrainerSalary({ id, month, setMonth, onBack, accruals }: { id: string; month: string; setMonth: (m: string) => void; onBack: () => void; accruals?: ReactNode }) {
   const [open, setOpen] = useState<Set<string>>(new Set())
   const { data, loading, error } = useLoad(async () => {
     const [rows, prof, def] = await Promise.all([
@@ -162,6 +162,12 @@ export default function TrainerSalary({ id, month, setMonth, onBack }: { id: str
           </section>
         )}
       </State>
+      {accruals && (
+        <>
+          <h3>Начисление и выплата по филиалам</h3>
+          {accruals}
+        </>
+      )}
     </>
   )
 }

@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import TrainerSalary, { MonthNav } from './TrainerSalary'
 import { sb, ROLE_LABEL, type Role } from '../lib/supabase'
@@ -36,7 +36,6 @@ export default function Salaries() {
   const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
   const [month, setMonth] = useState(thisMonth())
   const [branchF, setBranchF] = useState('')
-  const [openT, setOpenT] = useState<Set<string>>(new Set())
   const [params, setParams] = useSearchParams()
   const trainerId = params.get('trainer')
   const openTrainer = (pid: string) => setParams({ trainer: pid })
@@ -79,14 +78,6 @@ export default function Salaries() {
       return m
     }, {}),
   ).sort((x, y) => sumOf(y[1], (a) => Number(a.total)) - sumOf(x[1], (a) => Number(a.total)))
-
-  const toggleT = (pid: string) =>
-    setOpenT((prev) => {
-      const n = new Set(prev)
-      if (n.has(pid)) n.delete(pid)
-      else n.add(pid)
-      return n
-    })
 
   async function calculate() {
     const ids = branchF ? [branchF] : (data?.branches ?? []).map((b) => b.id)
@@ -215,13 +206,9 @@ export default function Salaries() {
     const f = rows[0]
     const s = (g: (a: Acc) => number) => sumOf(rows, g)
     const statuses = [...new Set(rows.map((r) => r.status))]
-    const isOpen = openT.has(pid)
     return (
       <tr key={pid} className="grp">
         <td>
-          <button className="link" onClick={() => toggleT(pid)} aria-expanded={isOpen}>
-            {isOpen ? '▾' : '▸'} Филиалов: {rows.length}
-          </button>
           <span className="block">{nameCell(f)}</span>
           <small className="muted block">
             {f.person && ROLE_LABEL[f.person.role]} · {rows.map((r) => r.branch?.name).join(', ')}
@@ -254,10 +241,37 @@ export default function Salaries() {
     )
   }
 
-  if (trainerId) return <TrainerSalary id={trainerId} month={month} setMonth={setMonth} onBack={() => setParams({})} />
+  // Начисления тренера по филиалам (утвердить/выплатить) — показываются внутри его страницы.
+  const mine = (data?.acc ?? []).filter((a) => a.profile_id === trainerId)
+  const accTable = mine.length ? (
+    <section className="card flush">
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Филиал</th>
+              <th className="num">Оклад</th>
+              <th className="num">% от абонементов</th>
+              <th className="num">Бонусы</th>
+              <th className="num">Штрафы</th>
+              <th className="num">Итого</th>
+              <th className="num">Выплачено</th>
+              <th>Статус</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>{mine.map((r) => renderRow(r, true))}</tbody>
+        </table>
+      </div>
+    </section>
+  ) : null
 
   return (
     <>
+      {trainerId ? (
+        <TrainerSalary id={trainerId} month={month} setMonth={setMonth} onBack={() => setParams({})} accruals={accTable} />
+      ) : (
+      <>
       <PageHead title="Зарплаты" sub={<>Тренер: % от абонементов + бонусы − штрафы. Остальные: оклад + бонусы − штрафы.{me.role === 'director' && data && <> · по умолчанию <button className="link" onClick={saveDefaultPct}>{data.pct}% тренерам</button></>}</>}>
         {boss && (
           <button className="btn ghost" onClick={() => setBonus({ profile: '', branch: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), amount: '', reason: '' })}>
@@ -315,16 +329,7 @@ export default function Salaries() {
                     </tr>
                   </thead>
                   <tbody>
-                    {groups.map(([pid, rows]) =>
-                      rows.length === 1 ? (
-                        renderRow(rows[0], false)
-                      ) : (
-                        <Fragment key={pid}>
-                          {summaryRow(pid, rows)}
-                          {openT.has(pid) && rows.map((r) => renderRow(r, true))}
-                        </Fragment>
-                      ),
-                    )}
+                    {groups.map(([pid, rows]) => (rows.length === 1 ? renderRow(rows[0], false) : summaryRow(pid, rows)))}
                   </tbody>
                 </table>
               </div>
@@ -339,6 +344,8 @@ export default function Salaries() {
           </section>
         )}
       </State>
+      </>
+      )}
 
       {pay && (
         <Modal
