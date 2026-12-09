@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { sb, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, money, toast } from '../lib/ui'
@@ -24,14 +24,17 @@ type Acc = {
   salary_payments: { amount: number }[]
 }
 const STATUS = { draft: 'Черновик', approved: 'Утверждено', paid: 'Выплачено' }
+const badge = (s: Acc['status']) => <span className={'badge ' + (s === 'draft' ? '' : s === 'approved' ? 'gold' : 'ok')}>{STATUS[s]}</span>
 
 // Тренер: свой % от оплат абонементов учеников его групп за месяц (минус возвраты) + бонусы − штрафы.
 // Остальные: оклад по филиалу + бонусы − штрафы. Считает база (accrue_salaries, миграция 0013).
+// Тренер, работающий в нескольких филиалах, — одна строка с суммой; филиалы раскрываются по стрелке.
 export default function Salaries() {
   const me = useMe()
   const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
   const [month, setMonth] = useState(thisMonth())
   const [branchF, setBranchF] = useState('')
+  const [openT, setOpenT] = useState<Set<string>>(new Set())
   const [pay, setPay] = useState<{ acc: Acc; amount: string; method: string; date: string; key: string } | null>(null)
   const [bonus, setBonus] = useState<{ profile: string; branch: string; amount: string; reason: string } | null>(null)
 
@@ -53,6 +56,23 @@ export default function Salaries() {
   const list = (data?.acc ?? []).filter((a) => !branchF || a.branch_id === branchF)
   const paidOf = (a: Acc) => a.salary_payments.reduce((t, p) => t + Number(p.amount), 0)
   const sum = (f: (a: Acc) => number) => list.reduce((t, a) => t + f(a), 0)
+  const sumOf = (rows: Acc[], f: (a: Acc) => number) => rows.reduce((t, a) => t + f(a), 0)
+
+  // Группы по сотруднику, сортировка по сумме начислений (большие сверху).
+  const groups = Object.entries(
+    list.reduce<Record<string, Acc[]>>((m, a) => {
+      ;(m[a.profile_id] ??= []).push(a)
+      return m
+    }, {}),
+  ).sort((x, y) => sumOf(y[1], (a) => Number(a.total)) - sumOf(x[1], (a) => Number(a.total)))
+
+  const toggleT = (pid: string) =>
+    setOpenT((prev) => {
+      const n = new Set(prev)
+      if (n.has(pid)) n.delete(pid)
+      else n.add(pid)
+      return n
+    })
 
   async function calculate() {
     const ids = branchF ? [branchF] : (data?.branches ?? []).map((b) => b.id)
@@ -121,6 +141,105 @@ export default function Salaries() {
     }
   }
 
+  // Строка одного начисления (одного филиала).
+  function renderRow(a: Acc, sub: boolean) {
+    const paid = paidOf(a)
+    return (
+      <tr key={a.id} className={sub ? 'sub' : undefined}>
+        <td>
+          <b>{sub ? a.branch?.name : a.person?.full_name}</b>
+          <small className="muted block">
+            {sub ? a.person?.full_name : <>{a.person && ROLE_LABEL[a.person.role]} · {a.branch?.name}</>}
+          </small>
+        </td>
+        <td className="num">{money(a.base_amount)}</td>
+        <td className="num">
+          {a.person?.role === 'trainer' ? (
+            <>
+              {money(a.percent_amount)}
+              <small className="muted block">
+                {a.percent}% от {money(a.sales_amount)} · занятий {a.lessons_count}
+              </small>
+            </>
+          ) : (
+            '—'
+          )}
+        </td>
+        <td className="num">{money(a.bonus_amount)}</td>
+        <td className="num">{a.fine_amount > 0 ? <span className="danger-text">−{money(a.fine_amount)}</span> : money(0)}</td>
+        <td className="num">
+          <b>{money(a.total)}</b>
+        </td>
+        <td className="num">{money(paid)}</td>
+        <td>{badge(a.status)}</td>
+        <td className="act">
+          {a.status === 'draft' && boss && (
+            <button className="btn ghost sm" onClick={() => setStatus(a, 'approved')}>
+              Утвердить
+            </button>
+          )}
+          {a.status !== 'draft' && paid < Number(a.total) && (
+            <button
+              className="btn ghost sm"
+              onClick={() => setPay({ acc: a, amount: String(Math.max(0, Number(a.total) - paid)), method: 'transfer', date: today(), key: crypto.randomUUID() })}
+            >
+              Выплатить
+            </button>
+          )}
+          {a.status === 'approved' && boss && paid >= Number(a.total) && (
+            <button className="btn ghost sm" onClick={() => setStatus(a, 'paid')}>
+              Закрыть
+            </button>
+          )}
+        </td>
+      </tr>
+    )
+  }
+
+  // Сводная строка сотрудника с несколькими филиалами.
+  function summaryRow(pid: string, rows: Acc[]) {
+    const f = rows[0]
+    const s = (g: (a: Acc) => number) => sumOf(rows, g)
+    const statuses = [...new Set(rows.map((r) => r.status))]
+    const isOpen = openT.has(pid)
+    return (
+      <tr key={pid} className="grp">
+        <td>
+          <button className="link" onClick={() => toggleT(pid)} aria-expanded={isOpen}>
+            {isOpen ? '▾' : '▸'} Филиалов: {rows.length}
+          </button>
+          <b className="block">{f.person?.full_name}</b>
+          <small className="muted block">
+            {f.person && ROLE_LABEL[f.person.role]} · {rows.map((r) => r.branch?.name).join(', ')}
+          </small>
+        </td>
+        <td className="num">{money(s((a) => Number(a.base_amount)))}</td>
+        <td className="num">
+          {f.person?.role === 'trainer' ? (
+            <>
+              {money(s((a) => Number(a.percent_amount)))}
+              <small className="muted block">
+                продажи {money(s((a) => Number(a.sales_amount)))} · занятий {s((a) => a.lessons_count)}
+              </small>
+            </>
+          ) : (
+            '—'
+          )}
+        </td>
+        <td className="num">{money(s((a) => Number(a.bonus_amount)))}</td>
+        <td className="num">
+          {s((a) => Number(a.fine_amount)) > 0 ? <span className="danger-text">−{money(s((a) => Number(a.fine_amount)))}</span> : money(0)}
+        </td>
+        <td className="num">
+          <b>{money(s((a) => Number(a.total)))}</b>
+        </td>
+        <td className="num">{money(s(paidOf))}</td>
+        <td>{statuses.length === 1 ? badge(statuses[0]) : <span className="muted">разные</span>}</td>
+        <td />
+      </tr>
+    )
+  }
+
   return (
     <>
       <PageHead title="Зарплаты" sub={<>Тренер: % от абонементов + бонусы − штрафы. Остальные: оклад + бонусы − штрафы.{me.role === 'director' && data && <> · по умолчанию <button className="link" onClick={saveDefaultPct}>{data.pct}% тренерам</button></>}</>}>
@@ -180,61 +299,16 @@ export default function Salaries() {
                     </tr>
                   </thead>
                   <tbody>
-                    {list.map((a) => {
-                      const paid = paidOf(a)
-                      return (
-                        <tr key={a.id}>
-                          <td>
-                            <b>{a.person?.full_name}</b>
-                            <small className="muted block">
-                              {a.person && ROLE_LABEL[a.person.role]} · {a.branch?.name}
-                            </small>
-                          </td>
-                          <td className="num">{money(a.base_amount)}</td>
-                          <td className="num">
-                            {a.person?.role === 'trainer' ? (
-                              <>
-                                {money(a.percent_amount)}
-                                <small className="muted block">
-                                  {a.percent}% от {money(a.sales_amount)} · занятий {a.lessons_count}
-                                </small>
-                              </>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className="num">{money(a.bonus_amount)}</td>
-                          <td className="num">{a.fine_amount > 0 ? <span className="danger-text">−{money(a.fine_amount)}</span> : money(0)}</td>
-                          <td className="num">
-                            <b>{money(a.total)}</b>
-                          </td>
-                          <td className="num">{money(paid)}</td>
-                          <td>
-                            <span className={'badge ' + (a.status === 'draft' ? '' : a.status === 'approved' ? 'gold' : 'ok')}>{STATUS[a.status]}</span>
-                          </td>
-                          <td className="act">
-                            {a.status === 'draft' && boss && (
-                              <button className="btn ghost sm" onClick={() => setStatus(a, 'approved')}>
-                                Утвердить
-                              </button>
-                            )}
-                            {a.status !== 'draft' && paid < Number(a.total) && (
-                              <button
-                                className="btn ghost sm"
-                                onClick={() => setPay({ acc: a, amount: String(Math.max(0, Number(a.total) - paid)), method: 'transfer', date: today(), key: crypto.randomUUID() })}
-                              >
-                                Выплатить
-                              </button>
-                            )}
-                            {a.status === 'approved' && boss && paid >= Number(a.total) && (
-                              <button className="btn ghost sm" onClick={() => setStatus(a, 'paid')}>
-                                Закрыть
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      )
-                    })}
+                    {groups.map(([pid, rows]) =>
+                      rows.length === 1 ? (
+                        renderRow(rows[0], false)
+                      ) : (
+                        <Fragment key={pid}>
+                          {summaryRow(pid, rows)}
+                          {openT.has(pid) && rows.map((r) => renderRow(r, true))}
+                        </Fragment>
+                      ),
+                    )}
                   </tbody>
                 </table>
               </div>

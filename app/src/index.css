@@ -513,3 +513,5 @@ button.me:hover { background: var(--panel-2); }
 .me-menu a, .me-menu button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: var(--text); text-decoration: none; background: none; border: 0; font: inherit; cursor: pointer; text-align: left; }
 .me-menu a:hover, .me-menu button:hover { background: var(--panel-2); }
 @media (max-width: 900px) { .tabs5 { padding: 0 12px; top: 56px; } }
+
+tr.sub > td:first-child { padding-left: 28px; }
