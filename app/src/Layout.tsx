@@ -92,7 +92,16 @@ export default function Layout() {
       else side.push({ key: m.group, to: m.to, label: m.group, icon: SECTION_ICON[m.group] ?? m.icon, list: [m] })
     }
   }
-  const section = side.find((s) => s.list.includes(cur!))
+  // Тренер и отдел продаж — прежнее меню: все пункты слева (Профиль и Смена тоже), без вкладок.
+  const classic = me.role === 'trainer' || me.role === 'sales'
+  const groups: [string, MenuItem[]][] = []
+  for (const m of classic ? items : []) {
+    const g = m.group === 'me' ? '' : m.group
+    const last = groups[groups.length - 1]
+    if (last?.[0] === g) last[1].push(m)
+    else groups.push([g, [m]])
+  }
+  const section = classic ? undefined : side.find((s) => s.list.includes(cur!))
   const tabs = section && section.list.length > 1 ? section.list : null
   const title = section && section.key !== cur?.to ? section.label : cur?.label ?? ''
   const meItems = items.filter((m) => m.group === 'me')
@@ -106,6 +115,22 @@ export default function Layout() {
             DJIGIT TAU<span>CRM</span>
           </b>
         </div>
+        {classic ? (
+          <nav>
+            {groups.map(([g, list]) => (
+              <div key={g || '-'} className="nav-group">
+                {g && <div className="nav-head">{g}</div>}
+                {list.map((m) => (
+                  <NavLink key={m.to} to={m.to} end={m.to === '/'} title={m.label} onClick={() => setOpen(false)}>
+                    <Icon name={m.icon} />
+                    <span>{m.label}</span>
+                    {cnt[m.to] ? <b className="nav-cnt">{cnt[m.to]}</b> : null}
+                  </NavLink>
+                ))}
+              </div>
+            ))}
+          </nav>
+        ) : (
         <nav className="nav5">
           {side.map((s) => {
             const n = s.list.reduce((t, m) => t + (cnt[m.to] ?? 0), 0)
@@ -118,6 +143,7 @@ export default function Layout() {
             )
           })}
         </nav>
+        )}
         <div className="side-foot">
           <button
             className="nav-btn collapse"
