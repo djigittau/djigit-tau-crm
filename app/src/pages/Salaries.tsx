@@ -1,4 +1,6 @@
 import { Fragment, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import TrainerSalary, { MonthNav } from './TrainerSalary'
 import { sb, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, money, toast } from '../lib/ui'
@@ -35,6 +37,18 @@ export default function Salaries() {
   const [month, setMonth] = useState(thisMonth())
   const [branchF, setBranchF] = useState('')
   const [openT, setOpenT] = useState<Set<string>>(new Set())
+  const [params, setParams] = useSearchParams()
+  const trainerId = params.get('trainer')
+  const openTrainer = (pid: string) => setParams({ trainer: pid })
+  // Имя тренера — ссылка на его расшифровку (группы, ученики, даты оплат).
+  const nameCell = (a: Acc) =>
+    a.person?.role === 'trainer' ? (
+      <button className="link" onClick={() => openTrainer(a.profile_id)}>
+        <b>{a.person.full_name}</b>
+      </button>
+    ) : (
+      <b>{a.person?.full_name}</b>
+    )
   const [pay, setPay] = useState<{ acc: Acc; amount: string; method: string; date: string; key: string } | null>(null)
   const [bonus, setBonus] = useState<{ profile: string; branch: string; amount: string; reason: string } | null>(null)
 
@@ -147,7 +161,7 @@ export default function Salaries() {
     return (
       <tr key={a.id} className={sub ? 'sub' : undefined}>
         <td>
-          <b>{sub ? a.branch?.name : a.person?.full_name}</b>
+          {sub ? <b>{a.branch?.name}</b> : nameCell(a)}
           <small className="muted block">
             {sub ? a.person?.full_name : <>{a.person && ROLE_LABEL[a.person.role]} · {a.branch?.name}</>}
           </small>
@@ -208,7 +222,7 @@ export default function Salaries() {
           <button className="link" onClick={() => toggleT(pid)} aria-expanded={isOpen}>
             {isOpen ? '▾' : '▸'} Филиалов: {rows.length}
           </button>
-          <b className="block">{f.person?.full_name}</b>
+          <span className="block">{nameCell(f)}</span>
           <small className="muted block">
             {f.person && ROLE_LABEL[f.person.role]} · {rows.map((r) => r.branch?.name).join(', ')}
           </small>
@@ -240,6 +254,8 @@ export default function Salaries() {
     )
   }
 
+  if (trainerId) return <TrainerSalary id={trainerId} month={month} setMonth={setMonth} onBack={() => setParams({})} />
+
   return (
     <>
       <PageHead title="Зарплаты" sub={<>Тренер: % от абонементов + бонусы − штрафы. Остальные: оклад + бонусы − штрафы.{me.role === 'director' && data && <> · по умолчанию <button className="link" onClick={saveDefaultPct}>{data.pct}% тренерам</button></>}</>}>
@@ -253,7 +269,7 @@ export default function Salaries() {
         </button>
       </PageHead>
       <div className="toolbar">
-        <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Месяц" style={{ width: 'auto' }} />
+        <MonthNav month={month} setMonth={setMonth} />
         {(data?.branches.length ?? 0) > 1 && (
           <select value={branchF} onChange={(e) => setBranchF(e.target.value)} aria-label="Филиал">
             <option value="">Все филиалы</option>

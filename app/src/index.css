@@ -515,3 +515,4 @@ button.me:hover { background: var(--panel-2); }
 @media (max-width: 900px) { .tabs5 { padding: 0 12px; top: 56px; } }
 
 tr.sub > td:first-child { padding-left: 28px; }
+.month-nav { display: inline-flex; gap: 6px; align-items: center; }
