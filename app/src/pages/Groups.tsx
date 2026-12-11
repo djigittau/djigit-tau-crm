@@ -5,6 +5,7 @@ import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act } from '
 import { danceId, loadBranches, loadDances, loadTrainers, WEEKDAYS } from '../lib/refs'
 import { DanceInput } from '../lib/DanceInput'
 import GroupsBrowse from './GroupsBrowse'
+import { StudentForm } from './Students'
 
 type Slot = { weekday: number; start_time: string }
 type Row = {
@@ -90,6 +91,7 @@ export default function Groups() {
   const [q, setQ] = useState('')
   const [branchF, setBranchF] = useState('')
   const [showArchived, setShowArchived] = useState(false)
+  const [addStudent, setAddStudent] = useState(false)
   const [view, setView] = useState<'trainers' | 'table'>(me.role === 'director' ? 'trainers' : 'table')
   const [draft, setDraft] = useState<Draft | null>(null)
   const [card, setCard] = useState<Row | null>(null)
@@ -195,11 +197,25 @@ export default function Groups() {
     <>
       <PageHead title="Группы" sub={data ? `Активных: ${data.groups.filter((g) => g.status === 'active').length}` : undefined}>
         {canEdit && (
+          <button className="btn ghost" onClick={() => setAddStudent(true)}>
+            <Icon name="plus" /> Добавить ученика
+          </button>
+        )}
+        {canEdit && (
           <button className="btn" onClick={() => open()}>
             <Icon name="plus" /> Добавить группу
           </button>
         )}
       </PageHead>
+      {addStudent && (
+        <StudentForm
+          onClose={() => setAddStudent(false)}
+          onSaved={() => {
+            setAddStudent(false)
+            reload()
+          }}
+        />
+      )}
       {canEdit && (
         <div className="seg" role="tablist" style={{ marginBottom: 12 }}>
           <button className={view === 'trainers' ? 'on' : ''} onClick={() => setView('trainers')}>
