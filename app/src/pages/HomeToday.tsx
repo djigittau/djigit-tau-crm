@@ -11,6 +11,7 @@ import { TodaySheet, WeekSheet, LessonsSheet, LeadsSheet, type Pay, type Lead, t
 type Les = { id: string; branch_id: string; group_id: string; starts_at: string; status: string; groups: { name: string } | null; trainer: { full_name: string } | null; attendance: { count: number }[] }
 const dayStart = (d: string) => new Date(`${d}T00:00:00+05:00`).toISOString()
 const shift = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
+const paySel = 'id, amount, kind, method, paid_at, branch_id, comment, student:students(full_name), received:profiles!payments_received_by_fkey(full_name), sale:sales(title)'
 const hm = (t: string) => new Date(t).toLocaleTimeString('ru-RU', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
 const marked = (l: Les) => (l.attendance?.[0]?.count ?? 0) > 0
 const plural = (n: number, a: string, b: string, c: string) => {
@@ -34,7 +35,7 @@ export default function HomeToday() {
       fetchAll<Pay>((a, b) =>
         sb
           .from('payments')
-          .select('id, amount, kind, method, paid_at, branch_id, comment, student:students(full_name), received:profiles!payments_received_by_fkey(full_name), sale:sales(title)')
+          .select(paySel)
           .gte('paid_at', dayStart(shift(t, -6)))
           .order('id')
           .range(a, b),
@@ -155,7 +156,23 @@ export default function HomeToday() {
         )}
       </div>
       {sheet === 'today' && <TodaySheet list={payToday.map(named)} onClose={() => setSheet(null)} />}
-      {sheet === 'week' && <WeekSheet list={pays.map(named)} onClose={() => setSheet(null)} />}
+      {sheet === 'week' && (
+        <WeekSheet
+          list={pays.map(named)}
+          from0={shift(d.t, -6)}
+          to0={d.t}
+          load={async (f, to) =>
+            (
+              await fetchAll<Pay>((a, b) =>
+                sb.from('payments').select(paySel).gte('paid_at', dayStart(f)).lt('paid_at', dayStart(shift(to, 1))).order('id').range(a, b),
+              )
+            )
+              .filter((p) => inB(p.branch_id))
+              .map(named)
+          }
+          onClose={() => setSheet(null)}
+        />
+      )}
       {sheet === 'lessons' && <LessonsSheet list={lessons} branchName={bName} onClose={() => setSheet(null)} />}
       {sheet === 'leads' && <LeadsSheet leads={d.leadsToday} sales={d.salesToday} branchName={bName} onClose={() => setSheet(null)} />}
 

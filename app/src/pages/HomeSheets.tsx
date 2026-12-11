@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Modal, money, TZ } from '../lib/ui'
+import { Modal, money, TZ, useLoad } from '../lib/ui'
 import { METHODS, TRIAL_STATUS } from '../lib/refs'
 
 // Окна, которые открываются по нажатию на плитки «Главной». Данные приходят из HomeToday (уже загружены и отфильтрованы по филиалу).
@@ -67,9 +67,15 @@ export function TodaySheet({ list, onClose }: { list: Named<Pay>[]; onClose: () 
   )
 }
 
-export function WeekSheet({ list, onClose }: { list: Named<Pay>[]; onClose: () => void }) {
+// Календарь: по умолчанию последние 7 дней (list), другие даты подгружает load.
+export function WeekSheet({ list: week, onClose, from0, to0, load }: { list: Named<Pay>[]; onClose: () => void; from0?: string; to0?: string; load?: (from: string, to: string) => Promise<Named<Pay>[]> }) {
   const [by, setBy] = useState<'day' | 'branch' | 'staff'>('day')
   const [open, setOpen] = useState<string | null>(null)
+  const [range, setRange] = useState({ from: from0 ?? '', to: to0 ?? '' })
+  const custom = !!load && (range.from !== from0 || range.to !== to0) && !!range.from && !!range.to
+  const other = useLoad(async () => (custom ? await load!(range.from, range.to) : null), [custom, range.from, range.to])
+  const list = custom ? other.data ?? [] : week
+  const dm = (d: string) => d.split('-').reverse().slice(0, 2).join('.')
   const key = (p: Named<Pay>) => (by === 'day' ? dayOf(p.paid_at) : by === 'branch' ? p.branch : p.received?.full_name ?? 'Не указано')
   const groups = new Map<string, Named<Pay>[]>()
   for (const p of list) groups.set(key(p), [...(groups.get(key(p)) ?? []), p])
@@ -77,14 +83,25 @@ export function WeekSheet({ list, onClose }: { list: Named<Pay>[]; onClose: () =
   rows.sort((a, b) => (by === 'day' ? b.k.localeCompare(a.k) : b.sum - a.sum))
   const max = Math.max(1, ...rows.map((r) => r.sum))
   return (
-    <Modal title="Оплаты за 7 дней" onClose={onClose} footer={<Foot to="/payments" label="Все оплаты" onClose={onClose} />}>
-      <div className="seg" style={{ marginBottom: 10 }}>
-        {([['day', 'По дням'], ['branch', 'По филиалам'], ['staff', 'Кто внёс']] as const).map(([k, l]) => (
-          <button key={k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpen(null) }}>
-            {l}
-          </button>
-        ))}
+    <Modal title={custom ? `Оплаты ${dm(range.from)}–${dm(range.to)}` : 'Оплаты за 7 дней'} onClose={onClose} footer={<Foot to="/payments" label="Все оплаты" onClose={onClose} />}>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+        <div className="seg">
+          {([['day', 'По дням'], ['branch', 'По филиалам'], ['staff', 'Кто внёс']] as const).map(([k, l]) => (
+            <button key={k} className={by === k ? 'on' : ''} onClick={() => { setBy(k); setOpen(null) }}>
+              {l}
+            </button>
+          ))}
+        </div>
+        {load && (
+          <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input type="date" aria-label="С какого дня" value={range.from} max={range.to || undefined} onChange={(e) => { setRange({ ...range, from: e.target.value }); setOpen(null) }} style={{ width: 'auto' }} />
+            —
+            <input type="date" aria-label="По какой день" value={range.to} min={range.from || undefined} max={to0} onChange={(e) => { setRange({ ...range, to: e.target.value }); setOpen(null) }} style={{ width: 'auto' }} />
+          </span>
+        )}
       </div>
+      {custom && other.loading && <p className="muted small">Загрузка…</p>}
+      {custom && other.error && <div className="alert bad">{other.error}</div>}
       <div className="sheet-list">
         {rows.map((r) => (
           <div key={r.k}>
