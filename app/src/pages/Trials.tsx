@@ -30,6 +30,8 @@ type Lead = {
   result: string | null
   created_at: string
   prepaid: number
+  refund_request: number | null
+  refund_note: string | null
   branch: { name: string } | null
   grp: { name: string } | null
   dance: { name: string } | null
@@ -231,6 +233,7 @@ export default function Trials() {
                     </small>
                     <small>{l.manager?.full_name}</small>
                     {Number(l.prepaid) > 0 && <small style={{ color: 'var(--ok)', fontWeight: 700 }}>💰 предоплата {money(l.prepaid)}</small>}
+                    {l.refund_request != null && <em>⏳ возврат на одобрении</em>}
                     {overdue(l) && <em>просрочена задача</em>}
                   </button>
                 ))}
@@ -598,6 +601,8 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
   // Предоплата и отказ с возвратом (RPC trial_prepay / trial_refund, миграция 0040).
   const [prepay, setPrepay] = useState<{ amount: string; method: string; key: string } | null>(null)
   const [refund, setRefund] = useState<{ amount: string; reason: string; method: string; key: string } | null>(null)
+  // Возврат денег одобряет руководитель (база: private.boss в trial_refund, миграция 0041).
+  const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
   const { data, reload } = useLoad(async () => {
     const [lead, events, groups] = await Promise.all([
       sb.from('trial_leads').select('*, branch:branches(name), grp:groups(name), dance:dance_types(name), manager:profiles!trial_leads_manager_id_fkey(full_name), trial_events(to_status, kind, done, due_at)').eq('id', id).single().then(must),
@@ -655,11 +660,12 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
 
   async function saveRefund() {
     if (!refund) return
+    const money0 = Number(refund.amount) > 0
     if (
       await act(async () => {
         if (!refund.reason.trim()) throw new Error('Укажите причину отказа')
         must(await sb.rpc('trial_refund', { p_trial: id, p_amount: Number(refund.amount) || 0, p_reason: refund.reason.trim(), p_method: refund.method, p_key: refund.key }))
-      }, Number(refund.amount) > 0 ? 'Деньги возвращены, пробник закрыт' : 'Пробник закрыт')
+      }, !money0 ? 'Пробник закрыт' : boss ? 'Деньги возвращены, пробник закрыт' : 'Запрос на возврат отправлен руководителю')
     ) {
       setRefund(null)
       refresh()
@@ -725,6 +731,29 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
         <dd>{fmtDateTime(l.created_at)}</dd>
         <dt>Комментарий</dt>
         <dd>{l.comment ?? '—'}</dd>
+        {l.refund_request != null && (
+          <>
+            <dt>Возврат</dt>
+            <dd>
+              <b className="danger-text">{money(l.refund_request)} ждёт одобрения</b> — {l.refund_note}
+              {boss && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                  <button className="btn sm" onClick={() => setRefund({ amount: String(l.refund_request), reason: l.refund_note ?? '', method: 'kaspi', key: crypto.randomUUID() })}>
+                    ✓ Одобрить возврат
+                  </button>
+                  <button
+                    className="btn ghost sm"
+                    onClick={async () => {
+                      if (await act(async () => must(await sb.from('trial_leads').update({ refund_request: null, refund_note: null }).eq('id', id)), 'Запрос на возврат отклонён')) refresh()
+                    }}
+                  >
+                    Отклонить
+                  </button>
+                </div>
+              )}
+            </dd>
+          </>
+        )}
         {Number(l.prepaid) > 0 && (
           <>
             <dt>Предоплата</dt>
@@ -880,7 +909,7 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
                 Отмена
               </button>
               <button className="btn danger" onClick={saveRefund}>
-                {Number(refund.amount) > 0 ? `Вернуть ${money(Number(refund.amount))} и закрыть` : 'Закрыть пробник'}
+                {Number(refund.amount) > 0 ? (boss ? `Вернуть ${money(Number(refund.amount))} и закрыть` : 'Отправить на одобрение') : 'Закрыть пробник'}
               </button>
             </>
           }
@@ -906,7 +935,11 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
               <input autoFocus value={refund.reason} placeholder="например, не понравилось" onChange={(e) => setRefund({ ...refund, reason: e.target.value })} />
             </Field>
           </div>
-          <p className="muted small">Пробник уйдёт в «Отказы» и пропадёт с доски. Возврат запишется в «Оплаты» с минусом.</p>
+          <p className="muted small">
+            {boss || !(Number(refund.amount) > 0)
+              ? 'Пробник уйдёт в «Отказы» и пропадёт с доски. Возврат запишется в «Оплаты» с минусом.'
+              : 'Возврат одобряет администратор или управляющий. После одобрения деньги вернутся, а пробник уйдёт в «Отказы».'}
+          </p>
         </Modal>
       )}
     </Modal>
