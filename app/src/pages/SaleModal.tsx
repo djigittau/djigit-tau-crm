@@ -24,7 +24,10 @@ export default function SaleModal({
   onClose,
   onDone,
   preset,
+  prepaid = 0,
 }: {
+  // Предоплата пробника: уже внесена, засчитывается в абонемент (buy_subscription, миграция 0040).
+  prepaid?: number
   trialId?: string
   studentId?: string
   branchId: string
@@ -47,7 +50,8 @@ export default function SaleModal({
   const autoTo = preset?.validFrom ? monthEnd(preset.validFrom) : plusMonth(f.paidOn || today())
   const to = validTo ?? autoTo
   const due = Math.max(0, (Number(f.price) || 0) - (Number(f.discount) || 0))
-  const paid = f.paid === '' ? due : Number(f.paid)
+  const left = Math.max(0, due - prepaid)
+  const paid = f.paid === '' ? left : Number(f.paid)
 
   async function sell() {
     setBusy(true)
@@ -93,6 +97,7 @@ export default function SaleModal({
         </>
       }
     >
+      {prepaid > 0 && <div className="alert ok" style={{ marginBottom: 12 }}>Предоплата {money(prepaid)} уже внесена — засчитается в абонемент.</div>}
       <div className="form-grid">
         <Field label="Абонемент *" full>
           <input autoFocus placeholder="например, 8 занятий / месяц" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
@@ -116,8 +121,8 @@ export default function SaleModal({
         <Field label="Скидка, ₸">
           <input type="number" min={0} value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} />
         </Field>
-        <Field label="Оплачено сейчас, ₸" hint={`К оплате ${money(due)}. Можно оплатить частично`}>
-          <input type="number" min={0} placeholder={String(due)} value={f.paid} onChange={(e) => setF({ ...f, paid: e.target.value })} />
+        <Field label={prepaid > 0 ? 'Доплата сейчас, ₸' : 'Оплачено сейчас, ₸'} hint={prepaid > 0 ? `${money(due)} − предоплата ${money(prepaid)} = ${money(left)}` : `К оплате ${money(due)}. Можно оплатить частично`}>
+          <input type="number" min={0} placeholder={String(left)} value={f.paid} onChange={(e) => setF({ ...f, paid: e.target.value })} />
         </Field>
         <Field label="Дата оплаты" hint={f.paidOn !== today() ? 'Продажа и оплата встанут на этот день' : 'Если вносите задним числом — поставьте реальную дату'}>
           <input type="date" value={f.paidOn} max={today()} onChange={(e) => setF({ ...f, paidOn: e.target.value })} />

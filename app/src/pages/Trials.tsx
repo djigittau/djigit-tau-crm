@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { sb, normPhone, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, money, TZ } from '../lib/ui'
-import { loadBranches, loadGroups, TRIAL_STATUS, TRIAL_ORDER, toLocalInput, fromLocalInput } from '../lib/refs'
+import { loadBranches, loadGroups, TRIAL_STATUS, TRIAL_ORDER, toLocalInput, fromLocalInput, METHODS } from '../lib/refs'
 import { TrialForm, SalesPick } from './TrialFill'
 import { TrainerPick } from './TrainerPick'
 import SaleModal from './SaleModal'
@@ -29,6 +29,7 @@ type Lead = {
   refusal_reason: string | null
   result: string | null
   created_at: string
+  prepaid: number
   branch: { name: string } | null
   grp: { name: string } | null
   dance: { name: string } | null
@@ -213,7 +214,8 @@ export default function Trials() {
         </div>
 
         <div className="funnel">
-          {TRIAL_ORDER.map((s) => {
+          {/* Отказы не висят на доске — их число в плитке «Ушли (отказ)» и в отчётах. */}
+          {TRIAL_ORDER.filter((s) => s !== 'refused').map((s) => {
             const col = leads.filter((l) => l.status === s)
             return (
               <div key={s} className={'fcol s-' + s}>
@@ -228,6 +230,7 @@ export default function Trials() {
                       {[l.branch?.name, l.grp?.name, l.trial_at && 'пробное ' + fmtDateTime(l.trial_at)].filter(Boolean).join(' · ')}
                     </small>
                     <small>{l.manager?.full_name}</small>
+                    {Number(l.prepaid) > 0 && <small style={{ color: 'var(--ok)', fontWeight: 700 }}>💰 предоплата {money(l.prepaid)}</small>}
                     {overdue(l) && <em>просрочена задача</em>}
                   </button>
                 ))}
@@ -592,6 +595,9 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
   const [note, setNote] = useState('')
   const [task, setTask] = useState({ text: '', due: '' })
   const [selling, setSelling] = useState(false)
+  // Предоплата и отказ с возвратом (RPC trial_prepay / trial_refund, миграция 0040).
+  const [prepay, setPrepay] = useState<{ amount: string; method: string; key: string } | null>(null)
+  const [refund, setRefund] = useState<{ amount: string; reason: string; method: string; key: string } | null>(null)
   const { data, reload } = useLoad(async () => {
     const [lead, events, groups] = await Promise.all([
       sb.from('trial_leads').select('*, branch:branches(name), grp:groups(name), dance:dance_types(name), manager:profiles!trial_leads_manager_id_fkey(full_name), trial_events(to_status, kind, done, due_at)').eq('id', id).single().then(must),
@@ -634,6 +640,32 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
       refresh()
   }
 
+  async function savePrepay() {
+    if (!prepay) return
+    if (
+      await act(async () => {
+        if (!(Number(prepay.amount) > 0)) throw new Error('Сумма должна быть больше нуля')
+        must(await sb.rpc('trial_prepay', { p_trial: id, p_amount: Number(prepay.amount), p_method: prepay.method, p_key: prepay.key }))
+      }, 'Предоплата принята')
+    ) {
+      setPrepay(null)
+      refresh()
+    }
+  }
+
+  async function saveRefund() {
+    if (!refund) return
+    if (
+      await act(async () => {
+        if (!refund.reason.trim()) throw new Error('Укажите причину отказа')
+        must(await sb.rpc('trial_refund', { p_trial: id, p_amount: Number(refund.amount) || 0, p_reason: refund.reason.trim(), p_method: refund.method, p_key: refund.key }))
+      }, Number(refund.amount) > 0 ? 'Деньги возвращены, пробник закрыт' : 'Пробник закрыт')
+    ) {
+      setRefund(null)
+      refresh()
+    }
+  }
+
   async function addEvent(kind: 'comment' | 'task') {
     const text = kind === 'comment' ? note.trim() : task.text.trim()
     if (!text) return
@@ -654,6 +686,16 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
       onClose={onClose}
       footer={
         <>
+          {l.status !== 'bought' && l.status !== 'refused' && l.branch_id && (
+            <button className="btn ghost" onClick={() => setPrepay({ amount: '5000', method: 'kaspi', key: crypto.randomUUID() })}>
+              💰 Предоплата
+            </button>
+          )}
+          {l.status !== 'bought' && l.status !== 'refused' && (
+            <button className="btn ghost" onClick={() => setRefund({ amount: String(Number(l.prepaid) || 0), reason: '', method: 'kaspi', key: crypto.randomUUID() })}>
+              {Number(l.prepaid) > 0 ? '↩ Отказ и возврат' : 'Отказ'}
+            </button>
+          )}
           {l.status !== 'bought' && l.branch_id && (
             <button className="btn ghost" onClick={() => setSelling(true)}>
               Купил абонемент
@@ -683,6 +725,14 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
         <dd>{fmtDateTime(l.created_at)}</dd>
         <dt>Комментарий</dt>
         <dd>{l.comment ?? '—'}</dd>
+        {Number(l.prepaid) > 0 && (
+          <>
+            <dt>Предоплата</dt>
+            <dd>
+              <b style={{ color: 'var(--ok)' }}>{money(l.prepaid)}</b> — засчитается в абонемент
+            </dd>
+          </>
+        )}
       </dl>
       <div className="form-grid">
         <Field label="Статус">
@@ -776,6 +826,7 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
 
       {selling && (
         <SaleModal
+          prepaid={Number(l.prepaid) || 0}
           trialId={l.id}
           branchId={l.branch_id!}
           groupId={l.group_id}
@@ -786,6 +837,77 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
             refresh()
           }}
         />
+      )}
+      {prepay && (
+        <Modal
+          title={`Предоплата · ${l.child_name}`}
+          onClose={() => setPrepay(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setPrepay(null)}>
+                Отмена
+              </button>
+              <button className="btn" onClick={savePrepay}>
+                Принять {money(Number(prepay.amount) || 0)}
+              </button>
+            </>
+          }
+        >
+          <div className="form-grid">
+            <Field label="Сумма предоплаты, ₸">
+              <input type="number" min={1} autoFocus value={prepay.amount} onChange={(e) => setPrepay({ ...prepay, amount: e.target.value })} />
+            </Field>
+            <Field label="Способ">
+              <select value={prepay.method} onChange={(e) => setPrepay({ ...prepay, method: e.target.value })}>
+                {Object.entries(METHODS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <p className="muted small">Деньги сразу попадут в «Финансы». При покупке абонемента предоплата засчитается, останется доплатить разницу.</p>
+        </Modal>
+      )}
+      {refund && (
+        <Modal
+          title={`${Number(l.prepaid) > 0 ? 'Отказ и возврат' : 'Отказ'} · ${l.child_name}`}
+          onClose={() => setRefund(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setRefund(null)}>
+                Отмена
+              </button>
+              <button className="btn danger" onClick={saveRefund}>
+                {Number(refund.amount) > 0 ? `Вернуть ${money(Number(refund.amount))} и закрыть` : 'Закрыть пробник'}
+              </button>
+            </>
+          }
+        >
+          <div className="form-grid">
+            {Number(l.prepaid) > 0 && (
+              <Field label="Вернуть, ₸" hint={`Предоплата ${money(l.prepaid)}. 0 — если деньги не возвращаем`}>
+                <input type="number" min={0} max={Number(l.prepaid)} value={refund.amount} onChange={(e) => setRefund({ ...refund, amount: e.target.value })} />
+              </Field>
+            )}
+            {Number(l.prepaid) > 0 && (
+              <Field label="Способ возврата">
+                <select value={refund.method} onChange={(e) => setRefund({ ...refund, method: e.target.value })}>
+                  {Object.entries(METHODS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label="Причина отказа *" full>
+              <input autoFocus value={refund.reason} placeholder="например, не понравилось" onChange={(e) => setRefund({ ...refund, reason: e.target.value })} />
+            </Field>
+          </div>
+          <p className="muted small">Пробник уйдёт в «Отказы» и пропадёт с доски. Возврат запишется в «Оплаты» с минусом.</p>
+        </Modal>
       )}
     </Modal>
   )
