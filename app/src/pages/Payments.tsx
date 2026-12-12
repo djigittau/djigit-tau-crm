@@ -106,7 +106,8 @@ export default function Payments() {
   const base = lines.filter((l) => (!f.branch || l.s.branch_id === f.branch) && (!f.q || [l.s.full_name, l.s.parent?.full_name, l.s.parent?.phone].join(' ').toLowerCase().includes(f.q.toLowerCase())))
   const tileLine = (ls: Line[]) => {
     const paid = ls.filter((l) => l.kind === 'paid').length
-    return `Оплатили ${paid} из ${ls.length} · ${money(ls.reduce((t, l) => t + l.paid, 0))} · не оплатили ${ls.filter((l) => l.kind === 'unpaid').length}`
+    // сумма по тренеру — только директору
+    return `Оплатили ${paid} из ${ls.length}${me.role === 'director' ? ' · ' + money(ls.reduce((t, l) => t + l.paid, 0)) : ''} · не оплатили ${ls.filter((l) => l.kind === 'unpaid').length}`
   }
   const tiles = [
     ...(staff.data ?? []).map((p) => ({ id: p.id, p, line: tileLine(base.filter((l) => l.group?.groups?.group_trainers.some((t) => t.trainer_id === p.id))) })),
@@ -222,12 +223,12 @@ export default function Payments() {
             <b>
               {by('paid').length} из {filtered.length}
             </b>
-            <small className="muted">получено {money(paidSum)}</small>
+            {me.role === 'director' && <small className="muted">получено {money(paidSum)}</small>}
           </div>
           <div className={'card kpi' + (by('unpaid').length ? ' neg' : '')}>
             <span>Не оплатили</span>
             <b>{by('unpaid').length}</b>
-            <small className="muted">ожидается ≈ {money(by('unpaid').reduce((t, l) => t + (l.last?.amount ?? 0), 0))} (по прошлым оплатам)</small>
+            {me.role === 'director' && <small className="muted">ожидается ≈ {money(by('unpaid').reduce((t, l) => t + (l.last?.amount ?? 0), 0))} (по прошлым оплатам)</small>}
           </div>
           <div className="card kpi">
             <span>Долг по абонементам</span>

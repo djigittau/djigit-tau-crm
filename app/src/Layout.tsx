@@ -25,8 +25,9 @@ export const MENU: MenuItem[] = [
   { to: '/schedule', label: 'Расписание', icon: 'calendar', roles: [...OFFICE, 'trainer'], group: 'Занятия' },
   { to: '/shifts', label: 'Смены сотрудников', icon: 'clock', roles: OFFICE, group: 'Занятия' },
   { to: '/payments', label: 'Оплаты', icon: 'check', roles: OFFICE, group: 'Деньги' },
-  { to: '/finance', label: 'Финансы', icon: 'layers', roles: OFFICE, group: 'Деньги' },
-  { to: '/analytics', label: 'Аналитика и LTV', icon: 'funnel', roles: ['director', 'manager', 'admin'], group: 'Деньги' },
+  // Выручка, расходы и прибыль (итоги) — только директор.
+  { to: '/finance', label: 'Финансы', icon: 'layers', roles: ['director'], group: 'Деньги' },
+  { to: '/analytics', label: 'Аналитика и LTV', icon: 'funnel', roles: ['director'], group: 'Деньги' },
   { to: '/salaries', label: 'Зарплаты', icon: 'user', roles: OFFICE, group: 'Деньги' },
   { to: '/rent', label: 'Аренда и коммунальные', icon: 'building', roles: OFFICE, group: 'Деньги' },
   { to: '/expenses', label: 'Доп. расходы', icon: 'layers', roles: OFFICE, group: 'Деньги' },
