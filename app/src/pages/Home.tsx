@@ -49,8 +49,8 @@ export default function Home() {
         )}
       </State>
       <HomeToday />
-      {me.role === 'director' && <HomeSales />}
-      {me.role === 'director' && <MonthMoney />}
+      <HomeSales />
+      <MonthMoney />
       {data && (
         <section className="card">
           <h3>Сейчас на смене · {data.open.length}</h3>

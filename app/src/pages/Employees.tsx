@@ -177,7 +177,7 @@ export default function Employees() {
                           ? p.employee_branches.map((b) => (
                               <div key={b.branch_id}>
                                 {b.branches?.name}
-                                {me.role === 'director' && b.base_salary > 0 && p.role !== 'trainer' && <span className="muted"> · {money(b.base_salary)}</span>}
+                                {b.base_salary > 0 && p.role !== 'trainer' && <span className="muted"> · {money(b.base_salary)}</span>}
                               </div>
                             ))
                           : p.role === 'director' ? 'все' : '—'}

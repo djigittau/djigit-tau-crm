@@ -285,7 +285,6 @@ type RepSale = { id: string; created_at: string; manager_id: string | null; titl
 
 // Отчёт отдела продаж за выбранный период: воронка по заявкам (созданным в периоде) и продажи (оформленные в периоде) по менеджерам.
 function SalesReport({ leads, stats, bounds, branch, manager }: { leads: Lead[]; stats: (l: Lead[]) => Stats; bounds: [string, string] | null; branch: string; manager: string }) {
-  const ok = useMe().role === 'director' // суммы — только директору
   const { data, loading, error } = useLoad(async () => {
     let q = sb
       .from('sales')
@@ -318,8 +317,8 @@ function SalesReport({ leads, stats, bounds, branch, manager }: { leads: Lead[];
       <td className="num">{r.s.bought}</td>
       <td className="num">{pct(r.s.bought, r.s.total)}</td>
       <td className="num">{r.n}</td>
-      <td className="num">{ok ? money(r.sum) : '—'}</td>
-      <td className="num">{ok ? money(r.paid) : '—'}</td>
+      <td className="num">{money(r.sum)}</td>
+      <td className="num">{money(r.paid)}</td>
     </tr>
   )
   return (
@@ -375,8 +374,8 @@ function SalesReport({ leads, stats, bounds, branch, manager }: { leads: Lead[];
                     </td>
                     <td>{x.branch?.name}</td>
                     <td>{x.title}</td>
-                    <td className="num">{ok ? money(x.amount_due) : '—'}</td>
-                    <td className={'num' + (ok && paid(x) < Number(x.amount_due) ? ' danger-text' : '')}>{ok ? money(paid(x)) : '—'}</td>
+                    <td className="num">{money(x.amount_due)}</td>
+                    <td className={'num' + (paid(x) < Number(x.amount_due) ? ' danger-text' : '')}>{money(paid(x))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -433,7 +432,6 @@ function SalesTiles({ leads, stats, onPick }: { leads: Lead[]; stats: (l: Lead[]
 
 // Профиль продажника: данные, воронка за период, продажи по оплатам, причины отказов и его заявки.
 function SalesPerson({ id, leads, stats, bounds, onBack, onOpen }: { id: string; leads: Lead[]; stats: (l: Lead[]) => Stats; bounds: [string, string] | null; onBack: () => void; onOpen: (id: string) => void }) {
-  const ok = useMe().role === 'director' // суммы — только директору
   const { data, loading, error } = useLoad(async () => {
     let q = sb.from('payments').select('amount, kind, sale_id, sale:sales!inner(manager_id)').eq('sale.manager_id', id)
     if (bounds) q = q.gte('paid_at', bounds[0]).lt('paid_at', bounds[1])
@@ -460,7 +458,7 @@ function SalesPerson({ id, leads, stats, bounds, onBack, onOpen }: { id: string;
             <Kpis s={s} />
             <div className="kpis">
               <div className="card kpi"><span>Продано абонементов</span><b>{sold}</b></div>
-              {ok && <div className="card kpi"><span>Оплачено по его продажам</span><b>{money(sum)}</b></div>}
+              <div className="card kpi"><span>Оплачено по его продажам</span><b>{money(sum)}</b></div>
             </div>
             {reasons.size > 0 && (
               <section className="card">

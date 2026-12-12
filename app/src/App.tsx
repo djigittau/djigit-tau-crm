@@ -83,7 +83,7 @@ function Gate() {
           const P = PAGES[m.to]
           return <Route key={m.to} path={m.to} element={<P />} />
         })}
-        {profile.role === 'director' && <Route path="/money" element={<Money />} />}
+        {(profile.role === 'director' || profile.role === 'manager' || profile.role === 'admin') && <Route path="/money" element={<Money />} />}
         <Route path="*" element={<Navigate to={homeOf(profile.role)} replace />} />
       </Route>
     </Routes>

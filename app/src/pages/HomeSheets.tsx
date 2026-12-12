@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useMe } from '../lib/auth'
 import { Modal, money, TZ, useLoad } from '../lib/ui'
 import { METHODS, TRIAL_STATUS } from '../lib/refs'
 
@@ -156,7 +155,6 @@ export function LessonsSheet({ list, branchName, onClose }: { list: LessonRow[];
 export function LeadsSheet({ leads, sales, branchName, onClose }: { leads: Lead[]; sales: SaleRow[]; branchName: (id: string | null) => string; onClose: () => void }) {
   const go = useNavigate()
   const [tab, setTab] = useState<'leads' | 'sales'>('leads')
-  const seeMoney = useMe().role === 'director' // суммы — только директору
   return (
     <Modal title="Сегодня в отделе продаж" onClose={onClose} footer={<Foot to="/trials" label="Все пробники" onClose={onClose} />}>
       <div className="seg" style={{ marginBottom: 10 }}>
@@ -193,7 +191,7 @@ export function LeadsSheet({ leads, sales, branchName, onClose }: { leads: Lead[
                 {x.student?.full_name ?? '—'}
                 <small>{branchName(x.branch_id)} · {title(x.title)}</small>
               </div>
-              <div className="r"><b>{seeMoney ? money(x.amount_due) : x.title}</b><small>{x.manager?.full_name ?? '—'} · {hm(x.created_at)}</small></div>
+              <div className="r"><b>{money(x.amount_due)}</b><small>{x.manager?.full_name ?? '—'} · {hm(x.created_at)}</small></div>
             </div>
           ))}
         </div>
