@@ -30,6 +30,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
   const [branchF, setBranchF] = useState('')
   const [catF, setCatF] = useState('')
   const [draft, setDraft] = useState<(Partial<Row> & { amountStr?: string; catName?: string }) | null>(null)
+  const [busy, setBusy] = useState(false)
 
   const { data, loading, error, reload } = useLoad(async () => {
     const { d0, d1 } = monthBounds(month)
@@ -62,7 +63,8 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
     )
 
   async function save() {
-    if (!draft) return
+    if (!draft || busy) return
+    setBusy(true) // двойное нажатие не создаёт второй расход
     const ok = await act(async () => {
       const amount = Number(draft.amountStr)
       if (!draft.branch_id) throw new Error('Выберите филиал')
@@ -86,8 +88,14 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
         comment: draft.comment?.trim() || null,
         related_ref: draft.related_ref?.trim() || null,
       }
+      if (!draft.id) {
+        // Такой же расход (филиал, статья, сумма, дата) уже есть — спросить, не повтор ли это.
+        const same = must(await sb.from('expenses').select('id').eq('branch_id', row.branch_id).eq('category_id', row.category_id).eq('amount', row.amount).eq('spent_on', row.spent_on).limit(1)) as { id: string }[]
+        if (same.length && !confirm(`Такой расход уже записан: ${money(amount)} за ${fmtDate(row.spent_on)}. Записать ещё раз?`)) throw new Error('Не сохранено — такой расход уже есть')
+      }
       must(draft.id ? await sb.from('expenses').update(row).eq('id', draft.id) : await sb.from('expenses').insert(row))
     }, 'Расход сохранён')
+    setBusy(false)
     if (ok) {
       setDraft(null)
       reload()
@@ -199,7 +207,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
               <button className="btn ghost" onClick={() => setDraft(null)}>
                 Отмена
               </button>
-              <button className="btn" onClick={save}>
+              <button className="btn" onClick={save} disabled={busy}>
                 Сохранить
               </button>
             </>
