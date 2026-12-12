@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { sb } from '../lib/supabase'
+import { useMe } from '../lib/auth'
 import { useLoad, must, fetchAll, State, money, TZ } from '../lib/ui'
 import { today } from '../lib/refs'
 import { TodaySheet, WeekSheet, LessonsSheet, LeadsSheet, type Pay, type Lead, type SaleRow } from './HomeSheets'
@@ -25,6 +26,7 @@ export default function HomeToday() {
   const [onlyBad, setOnlyBad] = useState(false)
   const [branch, setBranch] = useState<string | null>(null)
   const [sheet, setSheet] = useState<'today' | 'week' | 'lessons' | 'leads' | null>(null)
+  const seeMoney = useMe().role === 'director' // суммы оплат — только директору
   const { data, loading, error } = useLoad(async () => {
     const t = today()
     const now = new Date().toISOString()
@@ -130,16 +132,20 @@ export default function HomeToday() {
         </div>
       )}
       <div className="kpis" style={{ marginBottom: 14 }}>
-        <button className="card kpi tile" onClick={() => setSheet('today')}>
-          <span>Оплачено сегодня</span>
-          <b>{money(sum(payToday))}</b>
-          <small className="muted">{payToday.filter((p) => p.kind !== 'refund').length} оплат · подробнее ›</small>
-        </button>
-        <button className="card kpi tile" onClick={() => setSheet('week')}>
-          <span>За 7 дней</span>
-          <b>{money(sum(pays))}</b>
-          <small className="muted">{pays.filter((p) => p.kind !== 'refund').length} оплат · подробнее ›</small>
-        </button>
+        {seeMoney && (
+          <button className="card kpi tile" onClick={() => setSheet('today')}>
+            <span>Оплачено сегодня</span>
+            <b>{money(sum(payToday))}</b>
+            <small className="muted">{payToday.filter((p) => p.kind !== 'refund').length} оплат · подробнее ›</small>
+          </button>
+        )}
+        {seeMoney && (
+          <button className="card kpi tile" onClick={() => setSheet('week')}>
+            <span>За 7 дней</span>
+            <b>{money(sum(pays))}</b>
+            <small className="muted">{pays.filter((p) => p.kind !== 'refund').length} оплат · подробнее ›</small>
+          </button>
+        )}
         <button className="card kpi tile" onClick={() => setSheet('lessons')}>
           <span>Занятий сегодня</span>
           <b>{lessons.length}</b>
@@ -247,10 +253,12 @@ export default function HomeToday() {
                     <small className="muted">{x.st} учен.</small>
                   </div>
                   <div className="light-nums">
-                    <div>
-                      <small className="muted">Оплаты 7 дней</small>
-                      <b>{money(x.p7)}</b>
-                    </div>
+                    {seeMoney && (
+                      <div>
+                        <small className="muted">Оплаты 7 дней</small>
+                        <b>{money(x.p7)}</b>
+                      </div>
+                    )}
                     <div>
                       <small className="muted">Сегодня</small>
                       <b>{x.tl.length ? `${x.tl.filter(marked).length}/${x.tl.length} отмечено` : 'занятий нет'}</b>
