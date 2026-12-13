@@ -2,7 +2,7 @@
 
 CRM студии кавказского танца DJIGIT TAU: филиалы, сотрудники, ученики, пробники, посещаемость, смены, финансы, зарплаты, аналитика, журнал действий, amoCRM.
 
-- Сайт: https://djigittau.github.io/djigit-tau-crm/
+- Сайт: https://djigittau.kz (GitHub Pages, домен в файле `CNAME`; старый адрес https://djigittau.github.io/djigit-tau-crm/ перенаправляет туда)
 - Инструкция для студии (как работать в CRM): [docs/GUIDE.md](docs/GUIDE.md)
 - ТЗ: [docs/MASTER_PROMPT.md](docs/MASTER_PROMPT.md)
 - Архитектура, правила и выполненные этапы: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
