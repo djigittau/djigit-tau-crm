@@ -138,7 +138,7 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
   const present = marked.filter((m) => m.status === 'present' || m.status === 'makeup').length
 
   return (
-    <State loading={loading} error={error}>
+    <State loading={loading && !data /* после отметки таблица остаётся — без «Загрузка…» страницу не перекидывает наверх */} error={error}>
       {data && (
         <section className="card flush">
           <div className="board-head">
