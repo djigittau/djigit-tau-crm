@@ -45,11 +45,11 @@ type Draft = {
 const currentGroup = (r: Row) => r.group_members.find((m) => !m.left_at)
 const monthEndOf = (d: string) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), 0)).toISOString().slice(0, 10)
 
-export default function Students() {
+export default function Students({ frozen = false }: { frozen?: boolean } = {}) {
   const me = useMe()
   const canEdit = me.role !== 'trainer'
   const [q, setQ] = useState('')
-  const [f, setF] = useState({ branch: '', group: '', status: 'active' })
+  const [f, setF] = useState({ branch: '', group: '', status: frozen ? 'frozen' : 'active' })
   const [editing, setEditing] = useState<Row | 'new' | null>(null)
   const [card, setCard] = useState<Row | null>(null)
   const [selling, setSelling] = useState<Row | null>(null)
@@ -113,7 +113,7 @@ export default function Students() {
 
   return (
     <>
-      <PageHead title={me.role === 'trainer' ? 'Мои ученики' : 'Ученики'} sub={data ? `Найдено: ${list.length}` : undefined}>
+      <PageHead title={frozen ? 'Заморозка' : me.role === 'trainer' ? 'Мои ученики' : 'Ученики'} sub={data ? `Найдено: ${list.length}` : undefined}>
         {canEdit && (
           <button className="btn" onClick={() => setEditing('new')}>
             <Icon name="plus" /> Добавить ученика
