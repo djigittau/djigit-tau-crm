@@ -103,7 +103,7 @@ export default function Students() {
       if (s.status !== 'active' || valid.has(s.id) || (s.pay_exempt_until && s.pay_exempt_until >= t0)) return false
     } else if (f.status === 'noterm') {
       if (s.status !== 'active' || !noTerm.has(s.id)) return false
-    } else if (f.status && s.status !== f.status) return false
+    } else if (f.status && !q && s.status !== f.status) return false // при поиске — все статусы (замороженные, ушедшие тоже находятся)
     if (f.branch && s.branch_id !== f.branch) return false
     if (f.group && currentGroup(s)?.group_id !== f.group) return false
     if (!q) return true
