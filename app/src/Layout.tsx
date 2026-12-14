@@ -28,10 +28,11 @@ export const MENU: MenuItem[] = [
   // Выручка, расходы и прибыль (итоги) — только директор.
   { to: '/finance', label: 'Финансы', icon: 'layers', roles: ['director'], group: 'Деньги' },
   { to: '/analytics', label: 'Аналитика и LTV', icon: 'funnel', roles: ['director'], group: 'Деньги' },
-  { to: '/salaries', label: 'Зарплаты', icon: 'user', roles: OFFICE, group: 'Деньги' },
-  { to: '/rent', label: 'Аренда и коммунальные', icon: 'building', roles: OFFICE, group: 'Деньги' },
-  { to: '/expenses', label: 'Доп. расходы', icon: 'layers', roles: OFFICE, group: 'Деньги' },
-  { to: '/insurance', label: 'Медстраховка', icon: 'plus', roles: OFFICE, group: 'Деньги' },
+  // Зарплаты, аренда, расходы, медстраховка — только директор (14.12); управляющему и админу — оплаты и штрафы.
+  { to: '/salaries', label: 'Зарплаты', icon: 'user', roles: ['director'], group: 'Деньги' },
+  { to: '/rent', label: 'Аренда и коммунальные', icon: 'building', roles: ['director'], group: 'Деньги' },
+  { to: '/expenses', label: 'Доп. расходы', icon: 'layers', roles: ['director'], group: 'Деньги' },
+  { to: '/insurance', label: 'Медстраховка', icon: 'plus', roles: ['director'], group: 'Деньги' },
   { to: '/fines', label: 'Штрафы', icon: 'x', roles: OFFICE, group: 'Деньги' },
   { to: '/employees', label: 'Сотрудники', icon: 'user', roles: ['director', 'manager', 'admin'], group: 'Команда' },
   { to: '/branches', label: 'Филиалы', icon: 'building', roles: OFFICE, group: 'Команда' },
