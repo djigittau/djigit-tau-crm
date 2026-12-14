@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
-import { useLoad, must, fetchAll, State, PageHead, money, TZ } from '../lib/ui'
-import { loadBranches, loadDances } from '../lib/refs'
+import { useLoad, must, fetchAll, State, PageHead, money, TZ, DateRange } from '../lib/ui'
+import { loadBranches, loadDances, thisPeriod } from '../lib/refs'
 
 type Pay = { amount: number; kind: string; paid_at: string; branch_id: string; student_id: string | null; sale: { manager_id: string | null; manager: { full_name: string } | null } | null }
 type Stu = { id: string; branch_id: string; dance_type_id: string | null; start_date: string | null; status: string; updated_at: string }
@@ -31,14 +31,12 @@ export function range(p: string, from: string, to: string) {
   const [d0, d1] = r[p]
   return { d0, d1, t0: new Date(`${d0}T00:00:00+05:00`).toISOString(), t1: new Date(`${d1}T00:00:00+05:00`).toISOString() }
 }
-const PERIODS = { today: 'Сегодня', yesterday: 'Вчера', week: 'Неделя', month: 'Месяц', quarter: 'Квартал', year: 'Год', custom: 'Свой период' }
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) + '%' : '—')
 
 export default function Analytics() {
-  const [p, setP] = useState('month')
-  const [custom, setCustom] = useState({ from: '', to: '' })
+  const [custom, setCustom] = useState(thisPeriod())
   const [f, setF] = useState({ branch: '', manager: '', dance: '' })
-  const R = range(p, custom.from, custom.to)
+  const R = range('custom', custom.from, custom.to)
 
   const { data, loading, error } = useLoad(async () => {
     const yearAgo = new Date(Date.now() - 365 * 864e5).toISOString()
@@ -130,19 +128,7 @@ export default function Analytics() {
     <>
       <PageHead title="Аналитика" sub={`${R.d0.split('-').reverse().join('.')} — ${addDays(R.d1, -1).split('-').reverse().join('.')}`} />
       <div className="toolbar">
-        <select value={p} onChange={(e) => setP(e.target.value)} aria-label="Период">
-          {Object.entries(PERIODS).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        {p === 'custom' && (
-          <>
-            <input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} aria-label="С" style={{ width: 'auto' }} />
-            <input type="date" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} aria-label="По" style={{ width: 'auto' }} />
-          </>
-        )}
+        <DateRange value={custom} onChange={setCustom} />
         {data.branches.length > 1 && (
           <select value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })} aria-label="Филиал">
             <option value="">Все филиалы</option>

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, act, money, Contact, TZ, fmtDate } from '../lib/ui'
-import { loadBranches, thisMonth, monthBounds, METHODS } from '../lib/refs'
+import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, act, money, Contact, TZ, fmtDate, DateRange } from '../lib/ui'
+import { loadBranches, thisMonth, monthBounds, METHODS, thisPeriod, rangeBounds } from '../lib/refs'
 import SaleModal from './SaleModal'
 import { StudentModal, TrainerTiles, useTrainers } from './GroupsBrowse'
 
@@ -39,7 +39,8 @@ const dayOf = (t: string) => Number(new Date(t).toLocaleDateString('sv-SE', { ti
 
 export default function Payments() {
   const me = useMe()
-  const [month, setMonth] = useState(thisMonth())
+  const [period, setPeriod] = useState(thisPeriod())
+  const month = period.from.slice(0, 7) // для «срока оплаты» и названия абонемента
   const [tab, setTab] = useState<Line['kind']>('unpaid')
   const [f, setF] = useState({ branch: '', trainer: '', group: '', q: '' })
   const [view, setView] = useState<'trainers' | 'list'>(me.role === 'director' ? 'trainers' : 'list')
@@ -49,7 +50,7 @@ export default function Payments() {
   const [topup, setTopup] = useState<{ l: Line; amount: string; method: string; key: string } | null>(null)
 
   const { data, loading, error, reload } = useLoad(async () => {
-    const { d1 } = monthBounds(month)
+    const { d1 } = rangeBounds(period)
     const from = monthBounds(shift(month, -3)).d0 // история для «прошлой оплаты» и обычного дня
     const [students, sales, branches] = await Promise.all([
       fetchAll<Stu>((a, b) =>
@@ -66,9 +67,9 @@ export default function Payments() {
       loadBranches(),
     ])
     return { students, sales, branches }
-  }, [month])
+  }, [period.from, period.to])
 
-  const { d0 } = monthBounds(month)
+  const { d0 } = rangeBounds(period)
   const lines: Line[] = (data?.students ?? []).map((s) => {
     const mine = (data?.sales ?? []).filter((x) => x.student_id === s.id)
     const cur = mine.filter((x) => x.valid_from >= d0)
@@ -162,7 +163,7 @@ export default function Payments() {
 
   return (
     <>
-      <PageHead title="Оплаты" sub={`Кто оплатил ${monthName(month)} и кто нет`} />
+      <PageHead title="Оплаты" sub={`Кто оплатил с ${fmtDate(period.from)} по ${fmtDate(period.to)} и кто нет`} />
       <div className="seg" role="tablist" style={{ marginBottom: 12 }}>
         <button className={view === 'trainers' ? 'on' : ''} onClick={() => { setView('trainers'); setF({ ...f, trainer: '', group: '' }) }}>
           По тренерам
@@ -180,7 +181,7 @@ export default function Payments() {
         </div>
       )}
       <div className="toolbar">
-        <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Месяц" style={{ width: 'auto' }} />
+        <DateRange value={period} onChange={setPeriod} />
         {(data?.branches.length ?? 0) > 1 && (
           <select value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })} aria-label="Филиал">
             <option value="">Все филиалы</option>

@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { sb, normPhone, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, money, TZ } from '../lib/ui'
-import { loadBranches, loadGroups, TRIAL_STATUS, TRIAL_ORDER, toLocalInput, fromLocalInput, METHODS } from '../lib/refs'
+import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, money, TZ, DateRange } from '../lib/ui'
+import { loadBranches, loadGroups, TRIAL_STATUS, TRIAL_ORDER, toLocalInput, fromLocalInput, METHODS, thisPeriod } from '../lib/refs'
 import { TrialForm, SalesPick } from './TrialFill'
 import { TrainerPick } from './TrainerPick'
 import SaleModal from './SaleModal'
@@ -49,8 +49,9 @@ const monthStart = (shift = 0) => {
 
 export default function Trials() {
   const me = useMe()
-  const [period, setPeriod] = useState('month')
-  const [dates, setDates] = useState({ from: '', to: '' })
+  // руководителям — календарь «с — по» (period='custom'), отделу продаж — прежний список периодов
+  const [period, setPeriod] = useState(me.role === 'sales' ? 'month' : 'custom')
+  const [dates, setDates] = useState(thisPeriod())
   const R = range(period === 'prev' || period === 'all' ? 'month' : period, dates.from, dates.to) // prev и all считаются ниже отдельно
   const [f, setF] = useState({ branch: '', manager: '', q: '' })
   const [adding, setAdding] = useState(false)
@@ -121,6 +122,7 @@ export default function Trials() {
           <Icon name="search" />
           <input placeholder="Ребёнок, родитель, телефон" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} aria-label="Поиск" />
         </div>
+        {office ? <DateRange value={dates} onChange={setDates} /> : <>
         <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Период">
           <option value="today">Сегодня</option>
           <option value="yesterday">Вчера</option>
@@ -136,6 +138,7 @@ export default function Trials() {
             <input type="date" value={dates.to} onChange={(e) => setDates({ ...dates, to: e.target.value })} aria-label="По дату" style={{ width: 'auto' }} />
           </>
         )}
+        </>}
         {(data?.branches.length ?? 0) > 1 && (
           <select value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })} aria-label="Филиал">
             <option value="">Все филиалы</option>

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { sb } from '../lib/supabase'
-import { useLoad, must, State, Empty, PageHead, money, fmtDate } from '../lib/ui'
+import { useLoad, must, State, Empty, PageHead, money, fmtDate, DateRange } from '../lib/ui'
+import type { Period } from '../lib/refs'
 import { monthBounds } from '../lib/refs'
 
 type Row = {
@@ -14,30 +15,10 @@ type Row = {
   share: number
 }
 
-// Сдвиг месяца 'YYYY-MM' на d месяцев.
-export function shiftMonth(m: string, d: number) {
-  const [y, mo] = m.split('-').map(Number)
-  const t = y * 12 + (mo - 1) + d
-  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`
-}
-
-export function MonthNav({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
-  return (
-    <span className="month-nav">
-      <button className="btn ghost sm" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Прошлый месяц">
-        ◀
-      </button>
-      <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Месяц" style={{ width: 'auto' }} />
-      <button className="btn ghost sm" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Следующий месяц">
-        ▶
-      </button>
-    </span>
-  )
-}
-
 // Расшифровка зарплаты тренера: группы → ученики, кто сколько и когда оплатил, его процент.
 // Считает база (trainer_salary_detail, миграция 0039) — та же логика, что в начислениях.
-export default function TrainerSalary({ id, month, setMonth, onBack, accruals }: { id: string; month: string; setMonth: (m: string) => void; onBack: () => void; accruals?: ReactNode }) {
+export default function TrainerSalary({ id, period, setPeriod, onBack, accruals }: { id: string; period: Period; setPeriod: (p: Period) => void; onBack: () => void; accruals?: ReactNode }) {
+  const month = period.from.slice(0, 7) // начисление в базе — за целый месяц
   const [open, setOpen] = useState<Set<string>>(new Set())
   const { data, loading, error } = useLoad(async () => {
     const [rows, prof, def] = await Promise.all([
@@ -81,7 +62,8 @@ export default function TrainerSalary({ id, month, setMonth, onBack, accruals }:
         </button>
       </PageHead>
       <div className="toolbar">
-        <MonthNav month={month} setMonth={setMonth} />
+        <DateRange value={period} onChange={setPeriod} />
+        {period.from.slice(0, 7) !== period.to.slice(0, 7) && <span className="muted small">Зарплата считается за целый месяц — показан {new Date(month + '-15').toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })}</span>}
       </div>
       <State loading={loading} error={error}>
         {rows.length ? (

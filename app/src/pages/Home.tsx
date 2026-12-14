@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, fetchAll, State, PageHead, Empty, fmtDateTime, money } from '../lib/ui'
+import { useLoad, must, fetchAll, State, PageHead, Empty, fmtDateTime, fmtDate, money, DateRange } from '../lib/ui'
 import HomeToday from './HomeToday'
 import HomeSales from './HomeSales'
-import { thisMonth, monthBounds } from '../lib/refs'
+import { monthBounds, thisPeriod } from '../lib/refs'
 
 type OpenShift = { id: string; started_at: string; profiles: { full_name: string } | null; branches: { name: string } | null }
 
@@ -102,12 +102,14 @@ const shift = (m: string, k: number) => {
 }
 // Месяц записи по Алматы: у платежа — время оплаты, у расходов — дата.
 const monthOf = (r: Row) => (r.paid_at ? new Date(r.paid_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }) : (r.spent_on ?? r.paid_on ?? '')).slice(0, 7)
+const dayOfRow = (r: Row) => (r.paid_at ? new Date(r.paid_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }) : (r.spent_on ?? r.paid_on ?? ''))
 const mName = (m: string, long = false) => new Date(m + '-15').toLocaleDateString('ru-RU', long ? { month: 'long', year: 'numeric' } : { month: 'short' })
 
 function MonthMoney() {
-  const [month, setMonth] = useState(thisMonth())
+  const [period, setPeriod] = useState(thisPeriod())
+  const month = period.to.slice(0, 7) // график — 6 месяцев до этого
   const { data, loading, error } = useLoad(async () => {
-    const from = monthBounds(shift(month, -5))
+    const from = monthBounds([shift(month, -5), period.from.slice(0, 7)].sort()[0])
     const to = monthBounds(month)
     const [pays, exps, sal, ins] = await Promise.all([
       fetchAll((a, b) => sb.from('payments').select('amount, kind, paid_at, branch_id, method').gte('paid_at', from.t0).lt('paid_at', to.t1).order('id').range(a, b)),
@@ -122,17 +124,21 @@ function MonthMoney() {
       sal: (sal as { amount: number; period: string }[]).map((x) => ({ amount: x.amount, paid_on: x.period })) as Row[],
       ins: ins as Row[],
     }
-  }, [month])
+  }, [period.from, period.to])
 
   const months = [-5, -4, -3, -2, -1, 0].map((k) => shift(month, k))
   const sum = (rows: Row[], m: string) => rows.filter((r) => monthOf(r) === m).reduce((t, r) => t + Number(r.amount) * (r.kind === 'refund' ? -1 : 1), 0)
   const series = months.map((m) => (data ? { m, inc: sum(data.pays, m), out: sum(data.exps, m) + sum(data.sal, m) + sum(data.ins, m) } : { m, inc: 0, out: 0 }))
-  const cur = series[5]
+  // плитки и статьи — за выбранные даты; зарплата начисляется за месяц, поэтому берётся по месяцам периода
+  const inP = (r: Row) => dayOfRow(r) >= period.from && dayOfRow(r) <= period.to
+  const inM = (r: Row) => monthOf(r) >= period.from.slice(0, 7) && monthOf(r) <= month
+  const total = (rows: Row[], ok: (r: Row) => boolean) => rows.filter(ok).reduce((t, r) => t + Number(r.amount) * (r.kind === 'refund' ? -1 : 1), 0)
+  const cur = data ? { inc: total(data.pays, inP), out: total(data.exps, inP) + total(data.sal, inM) + total(data.ins, inP) } : { inc: 0, out: 0 }
   const cats = new Map<string, number>()
-  for (const e of data?.exps ?? []) if (monthOf(e) === month) cats.set(e.cat?.name ?? 'Прочие расходы', (cats.get(e.cat?.name ?? 'Прочие расходы') ?? 0) + Number(e.amount))
+  for (const e of data?.exps ?? []) if (inP(e)) cats.set(e.cat?.name ?? 'Прочие расходы', (cats.get(e.cat?.name ?? 'Прочие расходы') ?? 0) + Number(e.amount))
   if (data) {
-    cats.set('Зарплаты (% тренеров и оклады)', sum(data.sal, month))
-    cats.set('Медстраховка', sum(data.ins, month))
+    cats.set('Зарплаты (% тренеров и оклады)', total(data.sal, inM))
+    cats.set('Медстраховка', total(data.ins, inP))
   }
   const catList = [...cats].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])
   const catMax = Math.max(1, ...catList.map(([, v]) => v))
@@ -141,9 +147,9 @@ function MonthMoney() {
   return (
     <>
       <div className="page-head">
-        <h2 style={{ margin: 0, fontSize: 18 }}>Деньги за {mName(month, true)}</h2>
+        <h2 style={{ margin: 0, fontSize: 18 }}>Деньги с {fmtDate(period.from)} по {fmtDate(period.to)}</h2>
         <div className="actions">
-          <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Месяц" style={{ width: 'auto' }} />
+          <DateRange value={period} onChange={setPeriod} />
           <Link className="btn ghost" to="/finance">
             Подробно
           </Link>
@@ -153,20 +159,20 @@ function MonthMoney() {
         <div className="kpis k3">
           <Link className="card kpi tile" to={`/money?tab=inc&m=${month}`}>
             <span>
-              <i className="dot in" /> Выручка за месяц
+              <i className="dot in" /> Выручка за период
             </span>
             <b>{money(cur.inc)}</b>
             <small className="muted">оплаты минус возвраты · подробнее ›</small>
           </Link>
           <Link className="card kpi tile" to={`/money?tab=out&m=${month}`}>
             <span>
-              <i className="dot out" /> Расходы за месяц
+              <i className="dot out" /> Расходы за период
             </span>
             <b>{money(cur.out)}</b>
             <small className="muted">все статьи, зарплаты, медстраховка · подробнее ›</small>
           </Link>
           <Link className={'card kpi tile' + (cur.inc - cur.out < 0 ? ' neg' : '')} to={`/money?tab=profit&m=${month}`}>
-            <span>Прибыль за месяц</span>
+            <span>Прибыль за период</span>
             <b>{money(cur.inc - cur.out)}</b>
             <small className="muted">выручка − расходы · подробнее ›</small>
           </Link>

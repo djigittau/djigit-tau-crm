@@ -134,6 +134,21 @@ export function PageHead({ title, sub, children }: { title: string; sub?: ReactN
   )
 }
 
+/** Календарь «с — по» + «Сегодня» вместо выбора месяца. */
+export function DateRange({ value, onChange }: { value: { from: string; to: string }; onChange: (v: { from: string; to: string }) => void }) {
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: TZ })
+  return (
+    <span className="month-nav">
+      <input type="date" value={value.from} max={value.to} onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })} aria-label="С даты" style={{ width: 'auto' }} />
+      <span>—</span>
+      <input type="date" value={value.to} min={value.from} onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })} aria-label="По дату" style={{ width: 'auto' }} />
+      <button type="button" className="btn ghost sm" onClick={() => onChange({ from: today, to: today })}>
+        Сегодня
+      </button>
+    </span>
+  )
+}
+
 export function Empty({ text, icon = 'layers' }: { text: ReactNode; icon?: IconName }) {
   return (
     <div className="empty">

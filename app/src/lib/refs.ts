@@ -75,6 +75,13 @@ export const fromLocalInput = (v: string) => (v ? new Date(`${v}:00+05:00`).toIS
 
 // Месяц студии (YYYY-MM) и его границы: для дат — YYYY-MM-DD, для времени — ISO по Алматы.
 export const thisMonth = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }).slice(0, 7)
+/** Период «с — по» (даты включительно) в тех же полях, что monthBounds: d1/t1 — день после `to`. */
+export type Period = { from: string; to: string }
+export const thisPeriod = (): Period => ({ from: thisMonth() + '-01', to: today() })
+export function rangeBounds({ from, to }: Period) {
+  const next = new Date(new Date(`${to}T12:00:00Z`).getTime() + 864e5).toISOString().slice(0, 10)
+  return { d0: from, d1: next, t0: new Date(`${from}T00:00:00+05:00`).toISOString(), t1: new Date(`${next}T00:00:00+05:00`).toISOString() }
+}
 export function monthBounds(m: string) {
   const [y, mo] = m.split('-').map(Number)
   const next = `${mo === 12 ? y + 1 : y}-${String(mo === 12 ? 1 : mo + 1).padStart(2, '0')}`

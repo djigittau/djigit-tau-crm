@@ -1,18 +1,18 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, money, fmtDate } from '../lib/ui'
-import { loadBranches, loadStaff, thisMonth, monthBounds, today } from '../lib/refs'
+import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, money, fmtDate, DateRange } from '../lib/ui'
+import { loadBranches, loadStaff, thisPeriod, rangeBounds, today } from '../lib/refs'
 
 type Row = { id: string; profile_id: string; amount: number; reason: string; fined_on: string; person: { full_name: string } | null }
 
 // Штрафы вычитаются из зарплаты месяца при расчёте (черновики пересчитываются кнопкой на странице «Зарплаты»).
 export default function Fines() {
   const me = useMe()
-  const [month, setMonth] = useState(thisMonth())
+  const [period, setPeriod] = useState(thisPeriod())
   const [draft, setDraft] = useState<{ profile: string; amount: string; reason: string; date: string } | null>(null)
   const { data, loading, error, reload } = useLoad(async () => {
-    const { d0, d1 } = monthBounds(month)
+    const { d0, d1 } = rangeBounds(period)
     const [rows, branches, staff] = await Promise.all([
       sb
         .from('fines')
@@ -27,7 +27,7 @@ export default function Fines() {
     // сотрудники, у которых есть хотя бы один филиал, доступный текущему пользователю
     const mine = new Set(branches.map((b) => b.id))
     return { rows: rows as unknown as Row[], staff: staff.filter((s) => s.id !== me.id && s.branches.some((b) => mine.has(b))), mine }
-  }, [month])
+  }, [period.from, period.to])
 
   async function save() {
     if (!draft) return
@@ -49,13 +49,13 @@ export default function Fines() {
   const total = (data?.rows ?? []).reduce((t, r) => t + Number(r.amount), 0)
   return (
     <>
-      <PageHead title="Штрафы" sub={`За месяц: ${money(total)}`}>
+      <PageHead title="Штрафы" sub={`За период: ${money(total)}`}>
         <button className="btn" onClick={() => setDraft({ profile: '', amount: '', reason: '', date: today() })}>
           <Icon name="plus" /> Добавить штраф
         </button>
       </PageHead>
       <div className="toolbar">
-        <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Месяц" style={{ width: 'auto' }} />
+        <DateRange value={period} onChange={setPeriod} />
       </div>
       <State loading={loading} error={error}>
         <section className="card flush">

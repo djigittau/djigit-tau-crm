@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, money, fmtDate } from '../lib/ui'
-import { loadBranches, loadStaff, METHODS, thisMonth, monthBounds, today } from '../lib/refs'
+import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, money, fmtDate, DateRange } from '../lib/ui'
+import { loadBranches, loadStaff, METHODS, thisPeriod, rangeBounds, today } from '../lib/refs'
 
 type Cat = { id: string; code: string | null; name: string; is_system: boolean }
 type Row = {
@@ -26,14 +26,14 @@ const OWN_PAGES = ['salary', 'insurance', 'bonus']
 export default function Expenses({ only, title = 'Расходы' }: { only?: string[]; title?: string }) {
   const me = useMe()
   const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
-  const [month, setMonth] = useState(thisMonth())
+  const [period, setPeriod] = useState(thisPeriod())
   const [branchF, setBranchF] = useState('')
   const [catF, setCatF] = useState('')
   const [draft, setDraft] = useState<(Partial<Row> & { amountStr?: string; catName?: string }) | null>(null)
   const [busy, setBusy] = useState(false)
 
   const { data, loading, error, reload } = useLoad(async () => {
-    const { d0, d1 } = monthBounds(month)
+    const { d0, d1 } = rangeBounds(period)
     const [rows, cats, branches, staff] = await Promise.all([
       sb
         .from('expenses')
@@ -48,7 +48,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
     ])
     const usable = (cats as Cat[]).filter((c) => !OWN_PAGES.includes(c.code ?? '') && (!only || only.includes(c.code ?? '')))
     return { rows: (rows as unknown as Row[]).filter((r) => usable.some((c) => c.id === r.category_id)), cats: usable, branches, staff }
-  }, [month, only?.join()])
+  }, [period.from, period.to, only?.join()])
 
   const list = (data?.rows ?? []).filter((r) => (!branchF || r.branch_id === branchF) && (!catF || r.category_id === catF))
   const total = list.reduce((t, r) => t + Number(r.amount), 0)
@@ -109,13 +109,13 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
 
   return (
     <>
-      <PageHead title={title} sub={`Итого за месяц: ${money(total)}`}>
+      <PageHead title={title} sub={`Итого за период: ${money(total)}`}>
         <button className="btn" onClick={() => open()}>
           <Icon name="plus" /> Добавить расход
         </button>
       </PageHead>
       <div className="toolbar">
-        <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Месяц" style={{ width: 'auto' }} />
+        <DateRange value={period} onChange={setPeriod} />
         {(data?.branches.length ?? 0) > 1 && (
           <select value={branchF} onChange={(e) => setBranchF(e.target.value)} aria-label="Филиал">
             <option value="">Все филиалы</option>

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
-import { useLoad, must, State, money, fmtDate } from '../lib/ui'
-import { thisMonth, monthBounds } from '../lib/refs'
+import { useLoad, must, State, money, fmtDate, DateRange } from '../lib/ui'
+import { thisPeriod, rangeBounds } from '../lib/refs'
 
 type Sale = {
   id: string
@@ -17,9 +17,9 @@ type Sale = {
 
 // Главная: отдел продаж за месяц — кто кому продал, на сколько и сколько оплачено. Только продажи сотрудников с ролью «Отдел продаж».
 export default function HomeSales() {
-  const [month, setMonth] = useState(thisMonth())
+  const [period, setPeriod] = useState(thisPeriod())
   const { data, loading, error } = useLoad(async () => {
-    const b = monthBounds(month)
+    const b = rangeBounds(period)
     const rows = must(
       await sb
         .from('sales')
@@ -31,7 +31,7 @@ export default function HomeSales() {
         .order('created_at'),
     ) as unknown as Sale[]
     return rows.filter((x) => x.manager?.role === 'sales')
-  }, [month])
+  }, [period.from, period.to])
   const paid = (x: Sale) => x.payments.reduce((t, p) => t + (p.kind === 'refund' ? -1 : 1) * Number(p.amount), 0)
   const by = new Map<string, Sale[]>()
   for (const x of data ?? []) by.set(x.manager_id, [...(by.get(x.manager_id) ?? []), x])
@@ -43,7 +43,7 @@ export default function HomeSales() {
     <section className="card">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <h3 style={{ margin: 0 }}>Отдел продаж</h3>
-        <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Месяц" style={{ width: 'auto' }} />
+        <DateRange value={period} onChange={setPeriod} />
       </div>
       <State loading={loading} error={error}>
         {people.length ? (

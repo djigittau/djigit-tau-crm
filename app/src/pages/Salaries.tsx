@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import TrainerSalary, { MonthNav } from './TrainerSalary'
+import TrainerSalary from './TrainerSalary'
 import { sb, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, money, toast } from '../lib/ui'
-import { loadBranches, loadStaff, METHODS, thisMonth, monthBounds, today } from '../lib/refs'
+import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, money, toast, DateRange } from '../lib/ui'
+import { loadBranches, loadStaff, METHODS, thisMonth, monthBounds, today, thisPeriod } from '../lib/refs'
 
 type Acc = {
   id: string
@@ -34,7 +34,8 @@ const badge = (s: Acc['status']) => <span className={'badge ' + (s === 'draft' ?
 export default function Salaries() {
   const me = useMe()
   const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
-  const [month, setMonth] = useState(thisMonth())
+  const [period, setPeriod] = useState(thisPeriod())
+  const month = period.from.slice(0, 7) // начисление в базе — за целый месяц
   const [branchF, setBranchF] = useState('')
   const [params, setParams] = useSearchParams()
   const trainerId = params.get('trainer')
@@ -269,7 +270,7 @@ export default function Salaries() {
   return (
     <>
       {trainerId ? (
-        <TrainerSalary id={trainerId} month={month} setMonth={setMonth} onBack={() => setParams({})} accruals={accTable} />
+        <TrainerSalary id={trainerId} period={period} setPeriod={setPeriod} onBack={() => setParams({})} accruals={accTable} />
       ) : (
       <>
       <PageHead title="Зарплаты" sub={<>Тренер: % от абонементов + бонусы − штрафы. Остальные: оклад + бонусы − штрафы.{me.role === 'director' && data && <> · по умолчанию <button className="link" onClick={saveDefaultPct}>{data.pct}% тренерам</button></>}</>}>
@@ -283,7 +284,8 @@ export default function Salaries() {
         </button>
       </PageHead>
       <div className="toolbar">
-        <MonthNav month={month} setMonth={setMonth} />
+        <DateRange value={period} onChange={setPeriod} />
+        {period.from.slice(0, 7) !== period.to.slice(0, 7) && <span className="muted small">Зарплата считается за целый месяц — показан {new Date(month + '-15').toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })}</span>}
         {(data?.branches.length ?? 0) > 1 && (
           <select value={branchF} onChange={(e) => setBranchF(e.target.value)} aria-label="Филиал">
             <option value="">Все филиалы</option>

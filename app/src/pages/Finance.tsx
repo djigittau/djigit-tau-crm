@@ -1,16 +1,16 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
-import { useLoad, must, fetchAll, State, PageHead, Empty, money } from '../lib/ui'
-import { loadBranches, thisMonth, monthBounds } from '../lib/refs'
+import { useLoad, must, fetchAll, State, PageHead, Empty, money, DateRange } from '../lib/ui'
+import { loadBranches, thisPeriod, rangeBounds } from '../lib/refs'
 
 type Line = { branch_id: string; amount: number }
 
 // Финансы месяца по реальным операциям: поступления − возвраты − расходы − начисленные зарплаты − медстраховка.
 // Зарплата — начисление за месяц, а если его ещё нет — расчёт (RPC salary_expense); медстраховка — по дате оплаты полиса.
 export default function Finance() {
-  const [month, setMonth] = useState(thisMonth())
+  const [period, setPeriod] = useState(thisPeriod())
   const { data, loading, error } = useLoad(async () => {
-    const { d0, d1, t0, t1 } = monthBounds(month)
+    const { d0, d1, t0, t1 } = rangeBounds(period)
     const [pays, exps, sal, ins, branches] = await Promise.all([
       fetchAll((a, b) => sb.from('payments').select('branch_id, amount, kind, purpose').gte('paid_at', t0).lt('paid_at', t1).order('id').range(a, b)),
       sb.from('expenses').select('branch_id, amount, cat:expense_categories(name)').gte('spent_on', d0).lt('spent_on', d1).then(must),
@@ -25,7 +25,7 @@ export default function Finance() {
       ins: ins as Line[],
       branches,
     }
-  }, [month])
+  }, [period.from, period.to])
 
   const sum = (l: Line[], b?: string) => l.filter((x) => !b || x.branch_id === b).reduce((t, x) => t + Number(x.amount), 0)
   const row = (b?: string) => {
@@ -46,7 +46,7 @@ export default function Finance() {
     <>
       <PageHead title="Финансы" sub="Поступления и расходы месяца по реальным операциям" />
       <div className="toolbar">
-        <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Месяц" style={{ width: 'auto' }} />
+        <DateRange value={period} onChange={setPeriod} />
       </div>
       <State loading={loading} error={error}>
         {all && !empty ? (

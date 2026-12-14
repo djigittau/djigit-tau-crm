@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { sb, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, fmtMinutes, TZ } from '../lib/ui'
-import { loadBranches, toLocalInput, fromLocalInput } from '../lib/refs'
+import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, fmtMinutes, DateRange } from '../lib/ui'
+import { loadBranches, toLocalInput, fromLocalInput, thisPeriod, rangeBounds } from '../lib/refs'
 
 type Row = {
   id: string
@@ -20,20 +20,17 @@ type Row = {
 
 const toLocal = toLocalInput
 const fromLocal = fromLocalInput
-const thisMonth = () => new Date().toLocaleDateString('sv-SE', { timeZone: TZ }).slice(0, 7)
 
 // Смены сотрудников: директор — все, управляющий и администратор — свои филиалы (RLS).
 export default function Shifts() {
   const me = useMe()
-  const [month, setMonth] = useState(thisMonth())
+  const [period, setPeriod] = useState(thisPeriod())
   const [branchF, setBranchF] = useState('')
   const [personF, setPersonF] = useState('')
   const [edit, setEdit] = useState<{ row: Row; start: string; end: string } | null>(null)
 
   const { data, loading, error, reload } = useLoad(async () => {
-    const [y, m] = month.split('-').map(Number)
-    const from = new Date(`${month}-01T00:00:00+05:00`).toISOString()
-    const to = new Date(`${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01T00:00:00+05:00`).toISOString()
+    const { t0: from, t1: to } = rangeBounds(period)
     const [shifts, branches] = await Promise.all([
       sb
         .from('shifts')
@@ -45,7 +42,7 @@ export default function Shifts() {
       loadBranches(),
     ])
     return { shifts: shifts as unknown as Row[], branches }
-  }, [month])
+  }, [period.from, period.to])
 
   const rows = (data?.shifts ?? []).filter((s) => (!branchF || s.branch_id === branchF) && (!personF || s.profile_id === personF))
   const people = new Map<string, { name: string; role: Role; count: number; min: number; open: boolean }>()
@@ -78,7 +75,7 @@ export default function Shifts() {
     <>
       <PageHead title="Смены сотрудников" />
       <div className="toolbar">
-        <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Месяц" style={{ width: 'auto' }} />
+        <DateRange value={period} onChange={setPeriod} />
         {(data?.branches.length ?? 0) > 1 && (
           <select value={branchF} onChange={(e) => setBranchF(e.target.value)} aria-label="Филиал">
             <option value="">Все филиалы</option>
