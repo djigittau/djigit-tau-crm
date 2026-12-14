@@ -55,9 +55,10 @@ async function plan(sheets: Sheet[]): Promise<Row[]> {
     fetchAll<any>((a, b) => sb.from('trial_leads').select('child_name, phone, branch_id').order('id').range(a, b)),
     fetchAll<any>((a, b) => sb.from('expenses').select('branch_id, spent_on, amount, category_id').order('id').range(a, b)),
     sb.from('expense_categories').select('id, name').then(must) as Promise<any[]>,
-    sb.from('profiles').select('id, full_name').then(must) as Promise<any[]>,
+    sb.from('profiles').select('id, full_name, role').then(must) as Promise<any[]>,
   ])
   const branch = (v: Cell) => branches.find((b) => norm(b.name) === norm(v))
+  const directorIds = new Set<string | undefined>(staff.filter((p) => p.role === 'director').map((p) => p.id)) // ответственный за расход — только директор
   const person = (v: Cell) => (norm(v) ? staff.find((p) => norm(p.full_name) === norm(v) || norm(p.full_name).startsWith(norm(v) + ' ')) : undefined)
   const out: Row[] = []
   const created = new Map<string, string>() // «имя|филиал» → id ученика, созданного этой загрузкой
@@ -189,7 +190,7 @@ async function plan(sheets: Sheet[]): Promise<Row[]> {
       out.push({
         sheet: SHEETS.expenses, line, label, state: 'new',
         run: async () => {
-          must(await sb.from('expenses').insert({ branch_id: b.id, category_id: cat.id, amount, spent_on: d.d, method: METHOD[norm(c(r, 'Способ'))] ?? null, responsible_id: person(c(r, 'Ответственный'))?.id ?? null, comment: txt(c(r, 'Комментарий')) || null }))
+          must(await sb.from('expenses').insert({ branch_id: b.id, category_id: cat.id, amount, spent_on: d.d, method: METHOD[norm(c(r, 'Способ'))] ?? null, responsible_id: directorIds.has(person(c(r, 'Ответственный'))?.id) ? person(c(r, 'Ответственный'))!.id : null, comment: txt(c(r, 'Комментарий')) || null }))
         },
       })
     })

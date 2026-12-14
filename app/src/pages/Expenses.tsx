@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, money, fmtDate, DateRange } from '../lib/ui'
-import { loadBranches, loadStaff, METHODS, thisPeriod, rangeBounds, today } from '../lib/refs'
+import { loadBranches, METHODS, thisPeriod, rangeBounds, today } from '../lib/refs'
 
 type Cat = { id: string; code: string | null; name: string; is_system: boolean }
 type Row = {
@@ -44,10 +44,11 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
         .then(must),
       sb.from('expense_categories').select('id, code, name, is_system').order('name').then(must),
       loadBranches(),
-      loadStaff(),
+      // ответственный за расход — только директор (14.12)
+      sb.from('profiles').select('id, full_name').eq('role', 'director').eq('status', 'active').order('full_name').then(must),
     ])
     const usable = (cats as Cat[]).filter((c) => !OWN_PAGES.includes(c.code ?? '') && (!only || only.includes(c.code ?? '')))
-    return { rows: (rows as unknown as Row[]).filter((r) => usable.some((c) => c.id === r.category_id)), cats: usable, branches, staff }
+    return { rows: (rows as unknown as Row[]).filter((r) => usable.some((c) => c.id === r.category_id)), cats: usable, branches, directors: staff as { id: string; full_name: string }[] }
   }, [period.from, period.to, only?.join()])
 
   const list = (data?.rows ?? []).filter((r) => (!branchF || r.branch_id === branchF) && (!catF || r.category_id === catF))
@@ -59,7 +60,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
     setDraft(
       r
         ? { ...r, amountStr: String(r.amount), catName: r.cat?.name ?? '' }
-        : { catName: data?.cats.find((c) => c.id === catF)?.name ?? '', spent_on: today(), branch_id: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), category_id: catF || (data?.cats.length === 1 ? data.cats[0].id : ''), method: 'kaspi', amountStr: '' },
+        : { catName: data?.cats.find((c) => c.id === catF)?.name ?? '', spent_on: today(), branch_id: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), category_id: catF || (data?.cats.length === 1 ? data.cats[0].id : ''), method: 'kaspi', amountStr: '', responsible_id: me.role === 'director' ? me.id : null },
     )
 
   async function save() {
@@ -261,12 +262,12 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
                 ))}
               </select>
             </Field>
-            <Field label="Ответственный">
+            <Field label="Ответственный (директор)">
               <select value={draft.responsible_id ?? ''} onChange={(e) => setDraft({ ...draft, responsible_id: e.target.value })}>
                 <option value="">—</option>
-                {data?.staff.filter((s) => !draft.branch_id || s.branches.includes(draft.branch_id)).map((s) => (
+                {data?.directors.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name}
+                    {s.full_name}
                   </option>
                 ))}
               </select>
