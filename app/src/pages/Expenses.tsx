@@ -44,11 +44,13 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
         .then(must),
       sb.from('expense_categories').select('id, code, name, is_system').order('name').then(must),
       loadBranches(),
-      // ответственный за расход — только директор (14.12)
-      sb.from('profiles').select('id, full_name').eq('role', 'director').eq('status', 'active').order('full_name').then(must),
+      // ответственный за любой расход — директор из настройки expense_responsible; ставит база (0043)
+      sb.from('crm_settings').select('value').eq('key', 'expense_responsible').maybeSingle().then(must),
     ])
     const usable = (cats as Cat[]).filter((c) => !OWN_PAGES.includes(c.code ?? '') && (!only || only.includes(c.code ?? '')))
-    return { rows: (rows as unknown as Row[]).filter((r) => usable.some((c) => c.id === r.category_id)), cats: usable, branches, directors: staff as { id: string; full_name: string }[] }
+    const respId = String((staff as { value: unknown } | null)?.value ?? '')
+    const resp = respId ? (must(await sb.from('profiles').select('full_name').eq('id', respId).maybeSingle()) as { full_name: string } | null) : null
+    return { rows: (rows as unknown as Row[]).filter((r) => usable.some((c) => c.id === r.category_id)), cats: usable, branches, respName: resp?.full_name ?? 'Директор' }
   }, [period.from, period.to, only?.join()])
 
   const list = (data?.rows ?? []).filter((r) => (!branchF || r.branch_id === branchF) && (!catF || r.category_id === catF))
@@ -60,7 +62,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
     setDraft(
       r
         ? { ...r, amountStr: String(r.amount), catName: r.cat?.name ?? '' }
-        : { catName: data?.cats.find((c) => c.id === catF)?.name ?? '', spent_on: today(), branch_id: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), category_id: catF || (data?.cats.length === 1 ? data.cats[0].id : ''), method: 'kaspi', amountStr: '', responsible_id: me.role === 'director' ? me.id : null },
+        : { catName: data?.cats.find((c) => c.id === catF)?.name ?? '', spent_on: today(), branch_id: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), category_id: catF || (data?.cats.length === 1 ? data.cats[0].id : ''), method: 'kaspi', amountStr: '' },
     )
 
   async function save() {
@@ -85,7 +87,6 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
         amount,
         spent_on: draft.spent_on || today(),
         method: draft.method || null,
-        responsible_id: draft.responsible_id || null,
         comment: draft.comment?.trim() || null,
         related_ref: draft.related_ref?.trim() || null,
       }
@@ -262,15 +263,8 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
                 ))}
               </select>
             </Field>
-            <Field label="Ответственный (директор)">
-              <select value={draft.responsible_id ?? ''} onChange={(e) => setDraft({ ...draft, responsible_id: e.target.value })}>
-                <option value="">—</option>
-                {data?.directors.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.full_name}
-                  </option>
-                ))}
-              </select>
+            <Field label="Ответственный" hint="Ставится автоматически">
+              <input value={data?.respName ?? 'Директор'} disabled />
             </Field>
             <Field label="Документ / номер счёта">
               <input value={draft.related_ref ?? ''} onChange={(e) => setDraft({ ...draft, related_ref: e.target.value })} />
