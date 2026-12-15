@@ -221,7 +221,11 @@ export default function Trials() {
         <div className="funnel">
           {/* Отказы не висят на доске — их число в плитке «Ушли (отказ)» и в отчётах. */}
           {TRIAL_ORDER.filter((s) => s !== 'refused').map((s) => {
-            const col = leads.filter((l) => l.status === s)
+            // Сначала ближайшие пробные, потом без даты, в самом низу — у кого дата уже прошла.
+            const rank = (l: Lead) => (!l.trial_at ? 1 : new Date(l.trial_at).getTime() < now ? 2 : 0)
+            const col = leads
+              .filter((l) => l.status === s)
+              .sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? new Date(b.trial_at!).getTime() - new Date(a.trial_at!).getTime() : rank(a) === 0 ? new Date(a.trial_at!).getTime() - new Date(b.trial_at!).getTime() : 0))
             return (
               <div key={s} className={'fcol s-' + s}>
                 <h4>
