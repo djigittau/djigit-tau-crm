@@ -12,6 +12,7 @@ type Stu = {
   id: string
   full_name: string
   branch_id: string
+  start_date: string | null
   branch: { name: string } | null
   parent: { full_name: string; phone: string } | null
   group_members: { group_id: string; left_at: string | null; groups: { name: string; group_trainers: { trainer_id: string; profiles: { full_name: string } | null }[] } | null }[]
@@ -56,7 +57,7 @@ export default function Payments() {
       fetchAll<Stu>((a, b) =>
         sb
           .from('students')
-          .select('id, full_name, branch_id, branch:branches(name), parent:parents(full_name, phone), group_members(group_id, left_at, groups(name, group_trainers(trainer_id, profiles(full_name))))')
+          .select('id, full_name, branch_id, start_date, branch:branches(name), parent:parents(full_name, phone), group_members(group_id, left_at, groups(name, group_trainers(trainer_id, profiles(full_name))))')
           .eq('status', 'active')
           .order('full_name')
           .range(a, b),
@@ -85,7 +86,8 @@ export default function Payments() {
       paid,
       due,
       debtSale: cur.find((x) => paidOf(x) < Number(x.amount_due)) ?? null,
-      last: prev && lastPay ? { amount: Number(prev.amount_due), month: prev.valid_from.slice(0, 7), day: dayOf(lastPay.paid_at), at: lastPay.paid_at } : null,
+      // День оплаты — по последней оплате; если дату начала обучения поставили позже неё, день берём из даты начала.
+      last: prev && lastPay ? { amount: Number(prev.amount_due), month: prev.valid_from.slice(0, 7), day: s.start_date && s.start_date > lastPay.paid_at.slice(0, 10) ? Number(s.start_date.slice(8, 10)) : dayOf(lastPay.paid_at), at: lastPay.paid_at } : null,
       paidAt: cur.flatMap((x) => x.payments).filter((p) => p.kind !== 'refund').map((p) => p.paid_at).sort().pop() ?? null,
     }
   })
