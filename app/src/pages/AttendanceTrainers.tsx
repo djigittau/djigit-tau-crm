@@ -78,12 +78,12 @@ export default function AttendanceTrainers() {
           .range(a, b),
       ),
       loadBranches(),
-      fetchAll<{ group_id: string; student_id: string; student: { full_name: string; parent: { phone: string | null } | null } | null }>((a, b) =>
-        sb.from('group_members').select('group_id, student_id, student:students(full_name, parent:parents(phone))').is('left_at', null).order('id').range(a, b),
+      fetchAll<{ group_id: string; student_id: string; student: { full_name: string; status: string; parent: { phone: string | null } | null } | null }>((a, b) =>
+        sb.from('group_members').select('group_id, student_id, student:students(full_name, status, parent:parents(phone))').is('left_at', null).order('id').range(a, b),
       ),
     ])
     const members = new Map<string, Member[]>()
-    for (const m of mem) members.set(m.group_id, [...(members.get(m.group_id) ?? []), { id: m.student_id, name: m.student?.full_name ?? '—', phone: m.student?.parent?.phone ?? null }])
+    for (const m of mem.filter((x) => x.student?.status !== 'frozen')) members.set(m.group_id, [...(members.get(m.group_id) ?? []), { id: m.student_id, name: m.student?.full_name ?? '—', phone: m.student?.parent?.phone ?? null }])
     return { lessons, branches, members }
   }, [from, to])
 

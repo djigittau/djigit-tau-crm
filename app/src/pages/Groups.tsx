@@ -21,7 +21,7 @@ type Row = {
   dance: { name: string } | null
   group_trainers: { trainer_id: string; profiles: { full_name: string } | null }[]
   group_slots: Slot[]
-  group_members: { left_at: string | null; students: { id: string; full_name: string } | null }[]
+  group_members: { left_at: string | null; students: { id: string; full_name: string; status: string } | null }[]
 }
 type Draft = {
   id?: string
@@ -101,7 +101,7 @@ export default function Groups() {
     const [groups, branches, dances, trainers, allTrainers] = await Promise.all([
       sb
         .from('groups')
-        .select('*, branch:branches(name), dance:dance_types(name), group_trainers(trainer_id, profiles(full_name)), group_slots(weekday, start_time), group_members(left_at, students(id, full_name))')
+        .select('*, branch:branches(name), dance:dance_types(name), group_trainers(trainer_id, profiles(full_name)), group_slots(weekday, start_time), group_members(left_at, students(id, full_name, status))')
         .order('name')
         .then(must),
       loadBranches(),
@@ -113,7 +113,10 @@ export default function Groups() {
     return { groups: groups as unknown as Row[], branches, dances, trainers, allTrainers: allTrainers as { id: string; full_name: string }[] }
   }, [canEdit])
 
-  const members = (g: Row) => g.group_members.filter((m) => !m.left_at)
+  // Занимающиеся; замороженные — отдельно (frozen), но место в группе за ними остаётся (places) — база считает так же.
+  const members = (g: Row) => g.group_members.filter((m) => !m.left_at && m.students?.status !== 'frozen')
+  const frozen = (g: Row) => g.group_members.filter((m) => !m.left_at && m.students?.status === 'frozen')
+  const places = (g: Row) => members(g).length + frozen(g).length
   const list = (data?.groups ?? []).filter(
     (g) => (showArchived || g.status === 'active') && (!branchF || g.branch_id === branchF) && (!q || g.name.toLowerCase().includes(q.toLowerCase())),
   )
@@ -168,7 +171,7 @@ export default function Groups() {
       if (draft.slots.length) must(await sb.from('group_slots').insert(draft.slots.map((s) => ({ group_id: id, weekday: s.weekday, start_time: s.start_time }))))
       if (draft.add.length) {
         if (draft.status !== 'active') throw new Error('Учеников можно добавить только в активную группу')
-        const now = draft.id ? members(data!.groups.find((g) => g.id === draft.id)!).length : 0
+        const now = draft.id ? places(data!.groups.find((g) => g.id === draft.id)!) : 0
         await addPupils(id!, draft.add, row.capacity, now)
       }
     }, 'Группа сохранена')
@@ -180,7 +183,7 @@ export default function Groups() {
   }
 
   async function remove(g: Row) {
-    const n = members(g).length
+    const n = places(g)
     if (!confirm(`Удалить группу «${g.name}»?${n ? ` Ученики (${n}) останутся без группы.` : ''} Занятия группы в расписании тоже удалятся.`)) return
     if (await act(async () => must(await sb.rpc('delete_group', { p_group: g.id })), 'Группа удалена')) reload()
   }
@@ -290,6 +293,7 @@ export default function Groups() {
                       <td className="num">
                         {members(g).length}
                         {g.capacity ? ` / ${g.capacity}` : ''}
+                        {frozen(g).length > 0 && <small className="muted block">+ заморожено {frozen(g).length}</small>}
                       </td>
                       <td>{g.status === 'active' ? <span className="badge ok">Активна</span> : <span className="badge">Архив</span>}</td>
                       {canEdit && (
@@ -357,8 +361,9 @@ export default function Groups() {
             </dd>
             <dt>Мест</dt>
             <dd>
-              {members(card).length}
+              {places(card)}
               {card.capacity ? ` из ${card.capacity}` : ' (без ограничения)'}
+              {frozen(card).length ? ` · заморожено ${frozen(card).length}` : ''}
             </dd>
           </dl>
           <h3>Ученики</h3>
@@ -381,6 +386,29 @@ export default function Groups() {
             </table>
           ) : (
             <p className="muted">В группе пока нет учеников.</p>
+          )}
+          {frozen(card).length > 0 && (
+            <>
+              <h3>Заморозка · {frozen(card).length}</h3>
+              <table>
+                <tbody>
+                  {frozen(card).map((m) => (
+                    <tr key={m.students!.id}>
+                      <td>
+                        {m.students!.full_name} <span className="badge">заморожен</span>
+                      </td>
+                      {me.role !== 'trainer' && (
+                        <td className="act">
+                          <button className="btn ghost sm" onClick={() => removeMember(card, m.students!.id, m.students!.full_name)}>
+                            Убрать
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
           )}
         </Modal>
       )}
@@ -498,7 +526,7 @@ export default function Groups() {
                 className="btn"
                 disabled={!adding.ids.length}
                 onClick={async () => {
-                  if (await act(() => addPupils(adding.g.id, adding.ids, adding.g.capacity, members(adding.g).length), 'Ученики добавлены')) {
+                  if (await act(() => addPupils(adding.g.id, adding.ids, adding.g.capacity, places(adding.g)), 'Ученики добавлены')) {
                     setAdding(null)
                     setCard(null)
                     reload()
@@ -511,8 +539,9 @@ export default function Groups() {
           }
         >
           <p className="muted small" style={{ marginTop: 0 }}>
-            {adding.g.branch?.name} · сейчас {members(adding.g).length}
+            {adding.g.branch?.name} · сейчас {places(adding.g)}
             {adding.g.capacity ? ` из ${adding.g.capacity}` : ''}
+            {frozen(adding.g).length ? ` (из них заморожено ${frozen(adding.g).length})` : ''}
           </p>
           <StudentPick branch={adding.g.branch_id} group={adding.g.id} value={adding.ids} onChange={(ids) => setAdding({ ...adding, ids })} />
         </Modal>

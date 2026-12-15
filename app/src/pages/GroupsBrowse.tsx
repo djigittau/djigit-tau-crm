@@ -18,13 +18,14 @@ export type BrowseGroup = {
   branch: { name: string } | null
   group_trainers: { trainer_id: string }[]
   group_slots: { weekday: number; start_time: string }[]
-  group_members: { left_at: string | null }[]
+  group_members: { left_at: string | null; students?: { status: string } | null }[]
 }
 
 const NONE = 'none' // группы без тренера
 const slotText = (g: BrowseGroup) =>
   [...g.group_slots].sort((a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time)).map((x) => `${WEEKDAYS[x.weekday - 1]} ${x.start_time.slice(0, 5)}`).join(', ')
-const count = (g: BrowseGroup) => g.group_members.filter((m) => !m.left_at).length
+// Замороженные в счёт учеников не идут (они показаны отдельно внутри группы).
+const count = (g: BrowseGroup) => g.group_members.filter((m) => !m.left_at && m.students?.status !== 'frozen').length
 
 // self — режим тренера: сразу его группы, без списка тренеров; без телефонов родителей и продаж.
 export default function GroupsBrowse({ groups, self }: { groups: BrowseGroup[]; self?: string }) {
@@ -151,30 +152,43 @@ export function GroupPupils({ groupId, limited }: { groupId: string; limited?: b
     ) as unknown as Pupil[]
   }, [groupId])
   const [open, setOpen] = useState<string | null>(null)
+  const active = (data ?? []).filter((s) => s.status !== 'frozen')
+  const frozen = (data ?? []).filter((s) => s.status === 'frozen')
+  const tiles = (list: Pupil[]) => (
+    <div className="trial-grid">
+      {list.map((s) => (
+        <button key={s.id} className="card tile person-tile" onClick={() => setOpen(s.id)}>
+          <PupilAvatar s={s} />
+          <div>
+            <h3>{s.full_name}</h3>
+            <small className="muted block">
+              {s.birth_date ? years(age(s.birth_date)!) : 'возраст не указан'} · {STUDENT_STATUS[s.status]}
+            </small>
+            {s.parent && !limited && (
+              <small className="block">
+                {s.parent.full_name}, {s.parent.phone}
+              </small>
+            )}
+          </div>
+        </button>
+      ))}
+    </div>
+  )
   return (
     <State loading={loading} error={error}>
       {open && <StudentModal id={open} groupId={groupId} limited={limited} onClose={() => setOpen(null)} />}
-      {data?.length ? (
-        <div className="trial-grid">
-          {data.map((s) => (
-            <button key={s.id} className="card tile person-tile" onClick={() => setOpen(s.id)}>
-              <PupilAvatar s={s} />
-              <div>
-                <h3>{s.full_name}</h3>
-                <small className="muted block">
-                  {s.birth_date ? years(age(s.birth_date)!) : 'возраст не указан'} · {STUDENT_STATUS[s.status]}
-                </small>
-                {s.parent && !limited && (
-                  <small className="block">
-                    {s.parent.full_name}, {s.parent.phone}
-                  </small>
-                )}
-              </div>
-            </button>
-          ))}
-        </div>
-      ) : (
+      {active.length ? (
+        tiles(active)
+      ) : !frozen.length ? (
         <Empty text="В группе пока нет учеников" icon="users" />
+      ) : (
+        <Empty text="Занимающихся учеников нет — все в заморозке" icon="users" />
+      )}
+      {frozen.length > 0 && (
+        <>
+          <h3 className="section-title">Заморозка · {frozen.length}</h3>
+          {tiles(frozen)}
+        </>
       )}
     </State>
   )

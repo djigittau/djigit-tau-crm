@@ -105,7 +105,7 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
     ])
     type M = { student_id: string; joined_at: string; left_at: string | null; students: { full_name: string; status: string } | null }
     const roster = (members as unknown as M[])
-      .filter((m) => m.joined_at <= day && (!m.left_at || m.left_at >= day) && m.students)
+      .filter((m) => m.joined_at <= day && (!m.left_at || m.left_at >= day) && m.students && m.students.status !== 'frozen')
       .map((m) => ({ id: m.student_id, name: m.students!.full_name }))
     const markMap = new Map((marks as unknown as Mark[]).map((m) => [m.student_id, m]))
     // ученики на отработке (не из этой группы) тоже показываются
