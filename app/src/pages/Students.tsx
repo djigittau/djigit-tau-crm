@@ -485,8 +485,8 @@ export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: 
         <Field label="ФИО родителя" hint="Если изменить — ФИО обновится у родителя">
           <input value={draft.parent_name} onChange={(e) => setDraft({ ...draft, parent_name: e.target.value })} />
         </Field>
-        <Field label="Филиал *">
-          <select value={draft.branch_id} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value, group_id: '' })} disabled={!!draft.id}>
+        <Field label="Филиал *" hint={draft.id && r && draft.branch_id !== r.branch_id ? 'Ученик выйдет из текущей группы — выберите группу нового филиала. Прежние оплаты останутся в старом филиале' : undefined}>
+          <select value={draft.branch_id} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value, group_id: '' })}>
             <option value="">—</option>
             {data?.branches.map((b) => (
               <option key={b.id} value={b.id}>
