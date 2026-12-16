@@ -57,7 +57,6 @@ export default function Trials() {
   const [adding, setAdding] = useState(false)
   // #/trials?lead=<id> — открыть карточку пробника (из общего поиска)
   const [openId, setOpenId] = useState<string | null>(null)
-  const [kpiList, setKpiList] = useState<{ t: string; ls: Lead[] } | null>(null)
   const [params, setParams] = useSearchParams()
   useEffect(() => {
     const l = params.get('lead')
@@ -181,39 +180,14 @@ export default function Trials() {
       ) : office && view === 'people' ? (
         <State loading={loading} error={error}>
           {person ? (
-            <SalesPerson id={person} leads={leads.filter((l) => l.manager_id === person)} stats={stats} bounds={bounds} onBack={() => setPerson(null)} onOpen={setOpenId} />
+            <SalesPerson id={person} leads={leads.filter((l) => l.manager_id === person)} bounds={bounds} onBack={() => setPerson(null)} onOpen={setOpenId} />
           ) : (
             <SalesTiles leads={leads} stats={stats} onPick={setPerson} />
           )}
         </State>
       ) : (
       <State loading={loading} error={error}>
-        <div className="kpis">
-          {/* Плитка открывает список этих заявок; те же условия, что в stats() */}
-          {(
-            [
-              ['Заявок', () => true, ''],
-              ['Записано на пробное', (l) => reached(l, 'booked'), ''],
-              ['Пробное проведено', (l) => reached(l, 'attended'), ''],
-              ['Не пришли', (l) => l.status === 'no_show', all.noShow ? ' neg' : ''],
-              ['Ушли (отказ)', (l) => l.status === 'refused', ''],
-              ['Купили абонемент', (l) => l.status === 'bought', ''],
-            ] as [string, (l: Lead) => boolean, string][]
-          ).map(([t, f, cls]) => {
-            const ls = leads.filter(f)
-            return (
-              <div key={t} className={'card kpi' + cls} role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setKpiList({ t, ls })} onKeyDown={(e) => e.key === 'Enter' && setKpiList({ t, ls })}>
-                <span>{t}</span>
-                <b>{ls.length}</b>
-                <small className="muted">Открыть ›</small>
-              </div>
-            )
-          })}
-          <div className="card kpi">
-            <span>Конверсия в покупку</span>
-            <b>{pct(all.bought, all.total)}</b>
-          </div>
-        </div>
+        <Kpis leads={leads} onOpen={setOpenId} />
 
         <div className="funnel">
           {/* Отказы не висят на доске — их число в плитке «Ушли (отказ)» и в отчётах. */}
@@ -278,30 +252,6 @@ export default function Trials() {
               reload()
             }}
           />
-        </Modal>
-      )}
-      {kpiList && (
-        <Modal title={`${kpiList.t} · ${kpiList.ls.length}`} onClose={() => setKpiList(null)}>
-          {kpiList.ls.length ? (
-            <table>
-              <tbody>
-                {kpiList.ls.map((l) => (
-                  <tr key={l.id} className="clickable" onClick={() => { setKpiList(null); setOpenId(l.id) }}>
-                    <td>
-                      <b>{l.child_name}</b>
-                      <small className="muted block">{[l.parent_name, l.phone].filter(Boolean).join(' · ')}</small>
-                    </td>
-                    <td>
-                      <span className="badge">{TRIAL_STATUS[l.status]}</span>
-                      <small className="muted block">{[l.branch?.name, l.trial_at && 'пробное ' + fmtDateTime(l.trial_at), l.manager?.full_name].filter(Boolean).join(' · ')}</small>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <Empty text="Заявок нет" icon="check" />
-          )}
         </Modal>
       )}
       {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
@@ -422,17 +372,63 @@ function SalesReport({ leads, stats, bounds, branch, manager }: { leads: Lead[];
 
 type Stats = { total: number; booked: number; attended: number; noShow: number; refused: number; bought: number }
 
-function Kpis({ s }: { s: Stats }) {
+// Плитки воронки (доска и профиль продажника): каждая, кроме конверсии, открывает список своих заявок.
+// Условия те же, что в stats() у страницы.
+const hit = (l: Lead, s: string) => l.status === s || l.trial_events.some((e) => e.to_status === s)
+const KPI: [string, (l: Lead) => boolean][] = [
+  ['Заявок', () => true],
+  ['Записано на пробное', (l) => hit(l, 'booked')],
+  ['Пробное проведено', (l) => hit(l, 'attended')],
+  ['Не пришли', (l) => l.status === 'no_show'],
+  ['Ушли (отказ)', (l) => l.status === 'refused'],
+  ['Купили абонемент', (l) => l.status === 'bought'],
+]
+function Kpis({ leads, onOpen }: { leads: Lead[]; onOpen: (id: string) => void }) {
+  const [list, setList] = useState<{ t: string; ls: Lead[] } | null>(null)
+  const bought = leads.filter((l) => l.status === 'bought').length
   return (
-    <div className="kpis">
-      <div className="card kpi"><span>Заявок</span><b>{s.total}</b></div>
-      <div className="card kpi"><span>Записано на пробное</span><b>{s.booked}</b></div>
-      <div className="card kpi"><span>Пробное проведено</span><b>{s.attended}</b></div>
-      <div className={'card kpi' + (s.noShow ? ' neg' : '')}><span>Не пришли</span><b>{s.noShow}</b></div>
-      <div className="card kpi"><span>Ушли (отказ)</span><b>{s.refused}</b></div>
-      <div className="card kpi"><span>Купили абонемент</span><b>{s.bought}</b></div>
-      <div className="card kpi"><span>Конверсия в покупку</span><b>{pct(s.bought, s.total)}</b></div>
-    </div>
+    <>
+      <div className="kpis">
+        {KPI.map(([t, f]) => {
+          const ls = leads.filter(f)
+          return (
+            <div key={t} className={'card kpi' + (t === 'Не пришли' && ls.length ? ' neg' : '')} role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setList({ t, ls })} onKeyDown={(e) => e.key === 'Enter' && setList({ t, ls })}>
+              <span>{t}</span>
+              <b>{ls.length}</b>
+              <small className="muted">Открыть ›</small>
+            </div>
+          )
+        })}
+        <div className="card kpi">
+          <span>Конверсия в покупку</span>
+          <b>{pct(bought, leads.length)}</b>
+        </div>
+      </div>
+      {list && (
+        <Modal title={`${list.t} · ${list.ls.length}`} onClose={() => setList(null)}>
+          {list.ls.length ? (
+            <table>
+              <tbody>
+                {list.ls.map((l) => (
+                  <tr key={l.id} className="clickable" onClick={() => { setList(null); onOpen(l.id) }}>
+                    <td>
+                      <b>{l.child_name}</b>
+                      <small className="muted block">{[l.parent_name, l.phone].filter(Boolean).join(' · ')}</small>
+                    </td>
+                    <td>
+                      <span className="badge">{TRIAL_STATUS[l.status]}</span>
+                      <small className="muted block">{[l.branch?.name, l.trial_at && 'пробное ' + fmtDateTime(l.trial_at), l.manager?.full_name].filter(Boolean).join(' · ')}</small>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <Empty text="Заявок нет" icon="check" />
+          )}
+        </Modal>
+      )}
+    </>
   )
 }
 
@@ -459,14 +455,13 @@ function SalesTiles({ leads, stats, onPick }: { leads: Lead[]; stats: (l: Lead[]
 }
 
 // Профиль продажника: данные, воронка за период, продажи по оплатам, причины отказов и его заявки.
-function SalesPerson({ id, leads, stats, bounds, onBack, onOpen }: { id: string; leads: Lead[]; stats: (l: Lead[]) => Stats; bounds: [string, string] | null; onBack: () => void; onOpen: (id: string) => void }) {
+function SalesPerson({ id, leads, bounds, onBack, onOpen }: { id: string; leads: Lead[]; bounds: [string, string] | null; onBack: () => void; onOpen: (id: string) => void }) {
   const { data, loading, error } = useLoad(async () => {
     let q = sb.from('payments').select('amount, kind, sale_id, sale:sales!inner(manager_id)').eq('sale.manager_id', id)
     if (bounds) q = q.gte('paid_at', bounds[0]).lt('paid_at', bounds[1])
     const [p, pays] = await Promise.all([sb.from('profiles').select('*').eq('id', id).single().then(must), q.then(must)])
     return { p: p as Profile, pays: pays as unknown as { amount: number; kind: string; sale_id: string | null }[] }
   }, [id, bounds?.[0], bounds?.[1]])
-  const s = stats(leads)
   const reasons = new Map<string, number>()
   for (const l of leads) if (l.status === 'refused') reasons.set(l.refusal_reason ?? '—', (reasons.get(l.refusal_reason ?? '—') ?? 0) + 1)
   const sum = (data?.pays ?? []).reduce((t, x) => t + (x.kind === 'refund' ? -1 : 1) * Number(x.amount), 0)
@@ -483,7 +478,7 @@ function SalesPerson({ id, leads, stats, bounds, onBack, onOpen }: { id: string;
               <StaffHead p={data.p} />
               <StaffProps p={data.p} />
             </section>
-            <Kpis s={s} />
+            <Kpis leads={leads} onOpen={onOpen} />
             <div className="kpis">
               <div className="card kpi"><span>Продано абонементов</span><b>{sold}</b></div>
               <div className="card kpi"><span>Оплачено по его продажам</span><b>{money(sum)}</b></div>
