@@ -4,7 +4,7 @@ import { useLoad, must, State, Empty, Modal, Icon, initials, tenure, years } fro
 import { studentPhotoUrl } from '../lib/photo'
 import { age, STUDENT_STATUS, WEEKDAYS } from '../lib/refs'
 import { StaffHead, StaffProps } from './StaffCard'
-import { StudentInfo, StudentForm, STUDENT_SELECT, type StudentRow } from './Students'
+import { StudentInfo, StudentForm, STUDENT_SELECT, useTrainerEdit, type StudentRow } from './Students'
 import SaleModal from './SaleModal'
 
 // Группы «по тренерам»: тренеры → группы тренера → ученики группы → профиль ученика (в «Учениках»).
@@ -204,6 +204,7 @@ export function StudentModal({ id, groupId, onClose, limited }: { id: string; gr
   const { data: s, reload } = useLoad(async () => must(await sb.from('students').select(STUDENT_SELECT).eq('id', id).single()) as unknown as StudentRow, [id])
   const [selling, setSelling] = useState(false)
   const [editing, setEditing] = useState(false)
+  const pilot = useTrainerEdit()
   if (editing && s)
     return (
       <StudentForm
@@ -234,7 +235,7 @@ export function StudentModal({ id, groupId, onClose, limited }: { id: string; gr
       title="Карточка ученика"
       onClose={onClose}
       footer={
-        !limited && (
+        !limited ? (
           <>
             <button className="btn ghost" onClick={() => setSelling(true)} disabled={!s}>
               Продать абонемент
@@ -243,10 +244,16 @@ export function StudentModal({ id, groupId, onClose, limited }: { id: string; gr
               <Icon name="edit" /> Изменить
             </button>
           </>
+        ) : (
+          pilot && (
+            <button className="btn" onClick={() => setEditing(true)} disabled={!s}>
+              <Icon name="edit" /> Изменить
+            </button>
+          )
         )
       }
     >
-      {s ? <StudentInfo s={s} canEdit={!limited} showParent={!limited} onPhoto={() => reload()} /> : <p className="muted">Загрузка…</p>}
+      {s ? <StudentInfo s={s} canEdit={!limited} photo={!limited || pilot} showParent={!limited} onPhoto={() => reload()} /> : <p className="muted">Загрузка…</p>}
     </Modal>
   )
 }

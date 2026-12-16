@@ -45,9 +45,21 @@ type Draft = {
 const currentGroup = (r: Row) => r.group_members.find((m) => !m.left_at)
 const monthEndOf = (d: string) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), 0)).toISOString().slice(0, 10)
 
+// Пилот: тренер из настройки trainer_edit_students может менять своих учеников (то же проверяет база, миграция 0045).
+export function useTrainerEdit() {
+  const me = useMe()
+  const { data } = useLoad(async () => {
+    if (me.role !== 'trainer') return false
+    const v = (await sb.from('crm_settings').select('value').eq('key', 'trainer_edit_students').maybeSingle()).data?.value
+    return Array.isArray(v) && v.includes(me.id)
+  }, [me.id])
+  return !!data
+}
+
 export default function Students({ frozen = false }: { frozen?: boolean } = {}) {
   const me = useMe()
   const canEdit = me.role !== 'trainer'
+  const pilot = useTrainerEdit()
   const [q, setQ] = useState('')
   const [f, setF] = useState({ branch: '', group: '', status: frozen ? 'frozen' : 'active' })
   const [editing, setEditing] = useState<Row | 'new' | null>(null)
@@ -256,7 +268,7 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
           title="Карточка ученика"
           onClose={() => setCard(null)}
           footer={
-            canEdit && (
+            canEdit ? (
               <>
                 <button className="btn ghost" onClick={() => setSelling(card)}>
                   Продать абонемент
@@ -265,12 +277,19 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
                   <Icon name="edit" /> Изменить
                 </button>
               </>
+            ) : (
+              pilot && (
+                <button className="btn" onClick={() => setEditing(card)}>
+                  <Icon name="edit" /> Изменить
+                </button>
+              )
             )
           }
         >
           <StudentInfo
             s={card}
             canEdit={canEdit}
+            photo={canEdit || pilot}
             showParent={me.role !== 'trainer'}
             onPhoto={(path) => {
               setCard({ ...card, photo_path: path })
@@ -389,6 +408,8 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
 
 // Форма «Новый ученик» / «Изменить ученика»: в «Учениках» и в профиле ученика из «Групп», «Расписания», «Оплат».
 export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: () => void; onSaved: () => void }) {
+  // Тренер (пилот) не видит и не меняет филиал и родителя — база тоже их не даст изменить.
+  const trainer = useMe().role === 'trainer'
   const { data } = useLoad(async () => {
     const [branches, groups, dances] = await Promise.all([loadBranches(), loadGroups(), loadDances()])
     return { branches, groups, dances }
@@ -425,7 +446,7 @@ export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: 
       if (!draft.full_name.trim()) throw new Error('Введите ФИО ученика')
       if (!draft.branch_id) throw new Error('Выберите филиал')
       let parent_id: string | null = null
-      if (draft.parent_phone.trim()) parent_id = must(await sb.rpc('find_or_create_parent', { p_name: draft.parent_name, p_phone: draft.parent_phone, p_branch: draft.branch_id })) as string
+      if (!trainer && draft.parent_phone.trim()) parent_id = must(await sb.rpc('find_or_create_parent', { p_name: draft.parent_name, p_phone: draft.parent_phone, p_branch: draft.branch_id })) as string
       const row = {
         full_name: draft.full_name.trim(),
         birth_date: draft.birth_date || null,
@@ -435,7 +456,7 @@ export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: 
         start_date: draft.start_date || null,
         status: draft.status,
         comment: draft.comment.trim() || null,
-        parent_id,
+        ...(trainer ? {} : { parent_id }),
       }
       let id = draft.id
       if (id) must(await sb.from('students').update(row).eq('id', id))
@@ -479,22 +500,26 @@ export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: 
             <option value="female">Девочка</option>
           </select>
         </Field>
-        <Field label="Телефон родителя" hint="Если родитель уже есть в базе — ученик привяжется к нему">
-          <input value={draft.parent_phone} inputMode="tel" placeholder="+7 700 000 00 00" onChange={(e) => setDraft({ ...draft, parent_phone: e.target.value })} onBlur={(e) => lookupParent(e.target.value)} />
-        </Field>
-        <Field label="ФИО родителя" hint="Если изменить — ФИО обновится у родителя">
-          <input value={draft.parent_name} onChange={(e) => setDraft({ ...draft, parent_name: e.target.value })} />
-        </Field>
-        <Field label="Филиал *" hint={draft.id && r && draft.branch_id !== r.branch_id ? 'Ученик выйдет из текущей группы — выберите группу нового филиала. Прежние оплаты останутся в старом филиале' : undefined}>
-          <select value={draft.branch_id} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value, group_id: '' })}>
-            <option value="">—</option>
-            {data?.branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {!trainer && (
+          <>
+            <Field label="Телефон родителя" hint="Если родитель уже есть в базе — ученик привяжется к нему">
+              <input value={draft.parent_phone} inputMode="tel" placeholder="+7 700 000 00 00" onChange={(e) => setDraft({ ...draft, parent_phone: e.target.value })} onBlur={(e) => lookupParent(e.target.value)} />
+            </Field>
+            <Field label="ФИО родителя" hint="Если изменить — ФИО обновится у родителя">
+              <input value={draft.parent_name} onChange={(e) => setDraft({ ...draft, parent_name: e.target.value })} />
+            </Field>
+            <Field label="Филиал *" hint={draft.id && r && draft.branch_id !== r.branch_id ? 'Ученик выйдет из текущей группы — выберите группу нового филиала. Прежние оплаты останутся в старом филиале' : undefined}>
+              <select value={draft.branch_id} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value, group_id: '' })}>
+                <option value="">—</option>
+                {data?.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </>
+        )}
         <Field label="Группа" hint={draft.id ? 'При смене группы история перехода сохранится' : undefined}>
           <select value={draft.group_id} onChange={(e) => setDraft({ ...draft, group_id: e.target.value })}>
             <option value="">без группы</option>
@@ -812,10 +837,10 @@ export const STUDENT_SELECT =
   '*, parent:parents(full_name, phone), dance:dance_types(name), branch:branches(name), group_members(group_id, joined_at, left_at, groups(name, group_trainers(profiles(full_name))))'
 
 // Профиль ученика: шапка с фото, данные, оплаты, посещаемость, история групп. Используется в «Учениках» и «Группах».
-export function StudentInfo({ s, canEdit, showParent, onPhoto }: { s: Row; canEdit: boolean; showParent: boolean; onPhoto: (path: string) => void }) {
+export function StudentInfo({ s, canEdit, showParent, onPhoto, photo = canEdit }: { s: Row; canEdit: boolean; showParent: boolean; onPhoto: (path: string) => void; photo?: boolean }) {
   return (
     <>
-      <StudentHead s={s} canEdit={canEdit} onPhoto={onPhoto} />
+      <StudentHead s={s} canEdit={photo} onPhoto={onPhoto} />
       <dl className="props">
         <dt>Статус</dt>
         <dd>{STUDENT_STATUS[s.status]}</dd>
