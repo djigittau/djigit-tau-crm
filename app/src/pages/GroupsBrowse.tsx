@@ -122,11 +122,31 @@ export function TrainerTiles({ items, onPick }: { items: { id: string; p: Profil
 type Pupil = { id: string; full_name: string; birth_date: string | null; photo_path: string | null; status: string; parent: { full_name: string; phone: string } | null }
 
 function GroupView({ g, onBack, limited }: { g: BrowseGroup; onBack: () => void; limited?: boolean }) {
+  const pilot = useTrainerEdit()
+  const [adding, setAdding] = useState(false)
+  const [v, setV] = useState(0) // перезагрузить список учеников после добавления
   return (
     <>
-      <button className="btn ghost sm" style={{ width: "fit-content" }} onClick={onBack}>
-        ← {limited ? 'Мои группы' : 'Группы тренера'}
-      </button>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <button className="btn ghost sm" style={{ width: "fit-content" }} onClick={onBack}>
+          ← {limited ? 'Мои группы' : 'Группы тренера'}
+        </button>
+        {limited && pilot && (
+          <button className="btn sm" style={{ width: 'fit-content' }} onClick={() => setAdding(true)}>
+            <Icon name="plus" /> Добавить ученика
+          </button>
+        )}
+      </div>
+      {adding && (
+        <StudentForm
+          groupId={g.id}
+          onClose={() => setAdding(false)}
+          onSaved={() => {
+            setAdding(false)
+            setV(v + 1)
+          }}
+        />
+      )}
       <section className="card" style={{ marginTop: 12 }}>
         <h2 style={{ margin: '0 0 4px' }}>{g.name}</h2>
         <div className="muted">
@@ -137,7 +157,7 @@ function GroupView({ g, onBack, limited }: { g: BrowseGroup; onBack: () => void;
           {g.capacity ? <span className="muted"> / {g.capacity}</span> : null} <small className="muted">учеников</small>
         </div>
       </section>
-      <GroupPupils groupId={g.id} limited={limited} />
+      <GroupPupils key={v} groupId={g.id} limited={limited} />
     </>
   )
 }

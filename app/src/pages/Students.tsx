@@ -407,7 +407,7 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
 }
 
 // Форма «Новый ученик» / «Изменить ученика»: в «Учениках» и в профиле ученика из «Групп», «Расписания», «Оплат».
-export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: () => void; onSaved: () => void }) {
+export function StudentForm({ row: r, onClose, onSaved, groupId }: { row?: Row; onClose: () => void; onSaved: () => void; groupId?: string }) {
   // Тренер (пилот) не видит и не меняет филиал и родителя — база тоже их не даст изменить.
   const trainer = useMe().role === 'trainer'
   const { data } = useLoad(async () => {
@@ -420,7 +420,7 @@ export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: 
     birth_date: r?.birth_date ?? '',
     gender: r?.gender ?? '',
     branch_id: r?.branch_id ?? '',
-    group_id: r ? currentGroup(r)?.group_id ?? '' : '',
+    group_id: r ? currentGroup(r)?.group_id ?? '' : groupId ?? '',
     dance: r?.dance?.name ?? '',
     start_date: r?.start_date ?? today(),
     status: r?.status ?? 'active',
