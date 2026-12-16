@@ -12,6 +12,21 @@ new MutationObserver(() => {
   }
 }).observe(document.body, { childList: true, subtree: true })
 
+// Автообновление: телефон держит старую страницу в кэше. При возврате в приложение и раз в 5 минут
+// сверяем имя сборки с сайтом (без кэша); вышла новая — перезагружаем.
+const myBuild = document.querySelector<HTMLScriptElement>('script[src*="assets/index-"]')?.src.split('/').pop()
+const checkBuild = async () => {
+  try {
+    const html = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text()
+    const live = html.match(/assets\/(index-[\w-]+\.js)/)?.[1]
+    if (myBuild && live && live !== myBuild) location.replace(`./?v=${Date.now()}${location.hash}`) // ?v= — мимо кэша, страница остаётся та же
+  } catch {
+    /* нет сети — проверим позже */
+  }
+}
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkBuild())
+setInterval(checkBuild, 5 * 60_000)
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
