@@ -57,6 +57,7 @@ export default function Trials() {
   const [adding, setAdding] = useState(false)
   // #/trials?lead=<id> — открыть карточку пробника (из общего поиска)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [kpiList, setKpiList] = useState<{ t: string; ls: Lead[] } | null>(null)
   const [params, setParams] = useSearchParams()
   useEffect(() => {
     const l = params.get('lead')
@@ -188,30 +189,26 @@ export default function Trials() {
       ) : (
       <State loading={loading} error={error}>
         <div className="kpis">
-          <div className="card kpi">
-            <span>Заявок</span>
-            <b>{all.total}</b>
-          </div>
-          <div className="card kpi">
-            <span>Записано на пробное</span>
-            <b>{all.booked}</b>
-          </div>
-          <div className="card kpi">
-            <span>Пробное проведено</span>
-            <b>{all.attended}</b>
-          </div>
-          <div className={'card kpi' + (all.noShow ? ' neg' : '')}>
-            <span>Не пришли</span>
-            <b>{all.noShow}</b>
-          </div>
-          <div className="card kpi">
-            <span>Ушли (отказ)</span>
-            <b>{all.refused}</b>
-          </div>
-          <div className="card kpi">
-            <span>Купили абонемент</span>
-            <b>{all.bought}</b>
-          </div>
+          {/* Плитка открывает список этих заявок; те же условия, что в stats() */}
+          {(
+            [
+              ['Заявок', () => true, ''],
+              ['Записано на пробное', (l) => reached(l, 'booked'), ''],
+              ['Пробное проведено', (l) => reached(l, 'attended'), ''],
+              ['Не пришли', (l) => l.status === 'no_show', all.noShow ? ' neg' : ''],
+              ['Ушли (отказ)', (l) => l.status === 'refused', ''],
+              ['Купили абонемент', (l) => l.status === 'bought', ''],
+            ] as [string, (l: Lead) => boolean, string][]
+          ).map(([t, f, cls]) => {
+            const ls = leads.filter(f)
+            return (
+              <div key={t} className={'card kpi' + cls} role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setKpiList({ t, ls })} onKeyDown={(e) => e.key === 'Enter' && setKpiList({ t, ls })}>
+                <span>{t}</span>
+                <b>{ls.length}</b>
+                <small className="muted">Открыть ›</small>
+              </div>
+            )
+          })}
           <div className="card kpi">
             <span>Конверсия в покупку</span>
             <b>{pct(all.bought, all.total)}</b>
@@ -281,6 +278,30 @@ export default function Trials() {
               reload()
             }}
           />
+        </Modal>
+      )}
+      {kpiList && (
+        <Modal title={`${kpiList.t} · ${kpiList.ls.length}`} onClose={() => setKpiList(null)}>
+          {kpiList.ls.length ? (
+            <table>
+              <tbody>
+                {kpiList.ls.map((l) => (
+                  <tr key={l.id} className="clickable" onClick={() => { setKpiList(null); setOpenId(l.id) }}>
+                    <td>
+                      <b>{l.child_name}</b>
+                      <small className="muted block">{[l.parent_name, l.phone].filter(Boolean).join(' · ')}</small>
+                    </td>
+                    <td>
+                      <span className="badge">{TRIAL_STATUS[l.status]}</span>
+                      <small className="muted block">{[l.branch?.name, l.trial_at && 'пробное ' + fmtDateTime(l.trial_at), l.manager?.full_name].filter(Boolean).join(' · ')}</small>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <Empty text="Заявок нет" icon="check" />
+          )}
         </Modal>
       )}
       {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
