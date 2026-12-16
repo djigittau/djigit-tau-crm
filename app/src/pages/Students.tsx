@@ -126,7 +126,7 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
   return (
     <>
       <PageHead title={frozen ? 'Заморозка' : me.role === 'trainer' ? 'Мои ученики' : 'Ученики'} sub={data ? `Найдено: ${list.length}` : undefined}>
-        {canEdit && (
+        {(canEdit || pilot) && (
           <button className="btn" onClick={() => setEditing('new')}>
             <Icon name="plus" /> Добавить ученика
           </button>
@@ -444,7 +444,7 @@ export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: 
   async function save() {
     const ok = await act(async () => {
       if (!draft.full_name.trim()) throw new Error('Введите ФИО ученика')
-      if (!draft.branch_id) throw new Error('Выберите филиал')
+      if (!trainer && !draft.branch_id) throw new Error('Выберите филиал')
       let parent_id: string | null = null
       if (!trainer && draft.parent_phone.trim()) parent_id = must(await sb.rpc('find_or_create_parent', { p_name: draft.parent_name, p_phone: draft.parent_phone, p_branch: draft.branch_id })) as string
       const row = {
@@ -459,6 +459,13 @@ export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: 
         ...(trainer ? {} : { parent_id }),
       }
       let id = draft.id
+      if (trainer && !id) {
+        // Новый ученик от тренера — только в свою группу, филиал база берёт из группы (миграция 0046).
+        if (!draft.group_id) throw new Error('Выберите группу')
+        const created = must(await sb.rpc('trainer_add_student', { p_full_name: row.full_name, p_birth: row.birth_date, p_gender: row.gender, p_group: draft.group_id, p_dance: row.dance_type_id, p_start: row.start_date, p_comment: row.comment })) as string
+        setDraft((d) => ({ ...d, id: created })) // повторное «Сохранить» не создаст дубль
+        return
+      }
       if (id) must(await sb.from('students').update(row).eq('id', id))
       else {
         id = (must(await sb.from('students').insert(row).select('id').single()) as { id: string }).id
@@ -523,7 +530,7 @@ export function StudentForm({ row: r, onClose, onSaved }: { row?: Row; onClose: 
         <Field label="Группа" hint={draft.id ? 'При смене группы история перехода сохранится' : undefined}>
           <select value={draft.group_id} onChange={(e) => setDraft({ ...draft, group_id: e.target.value })}>
             <option value="">без группы</option>
-            {data?.groups.filter((g) => g.branch_id === draft.branch_id).map((g) => (
+            {data?.groups.filter((g) => (trainer && !draft.id) || g.branch_id === draft.branch_id).map((g) => (
               <option key={g.id} value={g.id}>
                 {g.name}
               </option>
