@@ -3,6 +3,7 @@ import { sb, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, fmtMinutes, DateRange } from '../lib/ui'
 import { loadBranches, toLocalInput, fromLocalInput, thisPeriod, rangeBounds } from '../lib/refs'
+import { LONG_SHIFT_H } from '../Layout'
 
 type Row = {
   id: string
@@ -100,7 +101,7 @@ export default function Shifts() {
           <>
             <section className="card flush">
               <div className="table-wrap">
-                <table>
+                <table className="auto">
                   <thead>
                     <tr>
                       <th>Сотрудник</th>
@@ -145,7 +146,15 @@ export default function Shifts() {
                       <tr key={s.id}>
                         <td>{s.person?.full_name}</td>
                         <td>{fmtDateTime(s.started_at)}</td>
-                        <td>{s.ended_at ? fmtDateTime(s.ended_at) : <span className="badge ok">идёт</span>}</td>
+                        <td>
+                          {s.ended_at ? (
+                            fmtDateTime(s.ended_at)
+                          ) : Date.now() - new Date(s.started_at).getTime() > LONG_SHIFT_H * 3600e3 ? (
+                            <span className="badge bad" title="Смена идёт больше 12 часов — исправьте время ухода карандашом справа">не закрыта</span>
+                          ) : (
+                            <span className="badge ok">идёт</span>
+                          )}
+                        </td>
                         <td className="num">
                           {fmtMinutes(s.duration_min)}
                           {s.adjusted_at && (

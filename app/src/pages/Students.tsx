@@ -43,6 +43,7 @@ type Draft = {
 }
 
 const currentGroup = (r: Row) => r.group_members.find((m) => !m.left_at)
+const PAGE = 50
 const monthEndOf = (d: string) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), 0)).toISOString().slice(0, 10)
 
 // Пилот: тренер из настройки trainer_edit_students может менять своих учеников (то же проверяет база, миграция 0045).
@@ -70,11 +71,14 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
   // Разбор оплаты: «Без абонемента» и «Абонемент без срока» (#/students?f=nosub с «Главной»).
   useEffect(() => {
     const v = params.get('f')
-    if (v === 'nosub' || v === 'noterm') {
+    if (v === 'nosub' || v === 'noterm' || v === 'nogroup') {
       setF((x) => ({ ...x, status: v }))
       setParams({}, { replace: true })
     }
   }, [params]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Длинный список — по 50 строк; новый поиск или фильтр снова показывает первые 50.
+  const [limit, setLimit] = useState(PAGE)
+  useEffect(() => setLimit(PAGE), [q, f])
   const [exempt, setExempt] = useState<{ s: Row; until: string; reason: string } | null>(null)
   const [term, setTerm] = useState<{ s: Row; to: string } | null>(null)
   const pay = f.status === 'nosub' || f.status === 'noterm'
@@ -115,6 +119,8 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
       if (s.status !== 'active' || valid.has(s.id) || (s.pay_exempt_until && s.pay_exempt_until >= t0)) return false
     } else if (f.status === 'noterm') {
       if (s.status !== 'active' || !noTerm.has(s.id)) return false
+    } else if (f.status === 'nogroup') {
+      if (s.status !== 'active' || currentGroup(s)) return false
     } else if (f.status && !q && s.status !== f.status) return false // при поиске — все статусы (замороженные, ушедшие тоже находятся)
     if (f.branch && s.branch_id !== f.branch) return false
     if (f.group && currentGroup(s)?.group_id !== f.group) return false
@@ -164,6 +170,7 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
           ))}
           {canEdit && <option value="nosub">Без абонемента — разобрать</option>}
           {canEdit && <option value="noterm">Абонемент без срока</option>}
+          <option value="nogroup">Занимается, но без группы</option>
         </select>
       </div>
       {pay && (
@@ -177,7 +184,7 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
         <section className="card flush">
           {list.length ? (
             <div className="table-wrap">
-              <table>
+              <table className="auto">
                 <thead>
                   <tr>
                     <th>Ученик</th>
@@ -191,7 +198,7 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
                   </tr>
                 </thead>
                 <tbody>
-                  {list.map((s) => (
+                  {list.slice(0, limit).map((s) => (
                     <tr key={s.id} className="clickable" onClick={() => setCard(s)}>
                       <td>
                         <b>{s.full_name}</b>
@@ -256,6 +263,13 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
                   ))}
                 </tbody>
               </table>
+              {list.length > limit && (
+                <div className="more-row">
+                  <button className="btn ghost" onClick={() => setLimit(limit + PAGE)}>
+                    Показать ещё {Math.min(PAGE, list.length - limit)} из {list.length - limit}
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <Empty text={q || f.branch || f.group ? 'Ничего не найдено' : canEdit ? 'Учеников пока нет. Нажмите «Добавить ученика».' : 'В ваших группах пока нет учеников'} icon="users" />

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth, useMe } from './lib/auth'
-import { Icon, initials, ThemeToggle, act, toast, type IconName } from './lib/ui'
+import { Icon, initials, ThemeToggle, act, toast, fmtDateTime, type IconName } from './lib/ui'
 import { ROLE_LABEL, sb, type Role } from './lib/supabase'
 import GlobalSearch from './GlobalSearch'
 import ImportExcel from './pages/ImportExcel'
@@ -43,7 +43,9 @@ export const MENU: MenuItem[] = [
 // Слева — разделы, внутри раздела — вкладки. Короткие подписи вкладок.
 const SECTION_ICON: Record<string, IconName> = { Клиенты: 'users', Занятия: 'calendar', Деньги: 'layers', Команда: 'building' }
 const SHORT: Record<string, string> = { 'Аналитика и LTV': 'Аналитика', 'Аренда и коммунальные': 'Аренда', 'Смены сотрудников': 'Смены', 'Журнал действий': 'Журнал', 'Интеграция amoCRM': 'amoCRM', Медстраховка: 'Страховка', 'Доп. расходы': 'Расходы' }
-export const homeOf = (r: Role) => (r === 'director' || r === 'manager' || r === 'admin' ? '/' : '/profile')
+// Первая страница — своя работа: офис — «Главная», продажи — кому написать, тренер — отметить занятия.
+export const homeOf = (r: Role) => (r === 'sales' ? '/reminders' : r === 'trainer' ? '/attendance' : '/')
+export const LONG_SHIFT_H = 12 // смена дольше — скорее всего забыли закрыть
 
 export default function Layout() {
   const me = useMe()
@@ -54,6 +56,7 @@ export default function Layout() {
   useEffect(() => setOpen(false), [loc.pathname, loc.search]) // меню на телефоне закрывается при любой смене страницы (в т.ч. «Назад», поиск)
   // Счётчики дел у пунктов меню: необработанные пробники и занятия без отметок за 30 дней. Обновляются при переходах и раз в 2 минуты.
   const [cnt, setCnt] = useState<Record<string, number>>({})
+  const [longShift, setLongShift] = useState<string | null>(null)
   useEffect(() => {
     let off = false
     const load = async () => {
@@ -68,6 +71,11 @@ export default function Layout() {
         if (me.role === 'trainer') q = q.eq('trainer_id', me.id)
         const { data } = await q
         next['/attendance'] = ((data ?? []) as { attendance: { count: number }[] }[]).filter((l) => !(l.attendance?.[0]?.count > 0)).length
+      }
+      if (me.role !== 'director') {
+        const { data } = await sb.from('shifts').select('started_at').eq('profile_id', me.id).is('ended_at', null).limit(1)
+        const s = data?.[0]?.started_at
+        if (!off) setLongShift(s && Date.now() - new Date(s).getTime() > LONG_SHIFT_H * 3600e3 ? s : null)
       }
       if (!off) setCnt(next)
     }
@@ -221,6 +229,11 @@ export default function Layout() {
           </nav>
         )}
         <div className="content">
+          {longShift && loc.pathname !== '/shift' && (
+            <NavLink to="/shift" className="alert bad shift-warn">
+              Смена открыта с {fmtDateTime(longShift)} — больше {LONG_SHIFT_H} ч. Забыли закрыть? Нажмите, чтобы завершить.
+            </NavLink>
+          )}
           <Outlet />
         </div>
         {importing && <ImportExcel onClose={() => setImporting(false)} />}

@@ -38,6 +38,7 @@ export default function Home() {
   return (
     <>
       <PageHead title={`Здравствуйте, ${me.full_name.split(' ')[0]}`} sub={new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })} />
+      <HomeToday />
       <State loading={loading} error={error}>
         {data && (
           <div className="kpis">
@@ -48,7 +49,6 @@ export default function Home() {
           </div>
         )}
       </State>
-      <HomeToday />
       <HomeSales />
       {me.role === 'director' && <MonthMoney />}
       {data && (

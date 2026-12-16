@@ -107,7 +107,7 @@ export default function Branches() {
         <section className="card flush">
           {list.length ? (
             <div className="table-wrap">
-              <table>
+              <table className="auto">
                 <thead>
                   <tr>
                     <th>Филиал</th>

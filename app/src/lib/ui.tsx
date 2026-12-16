@@ -134,17 +134,38 @@ export function PageHead({ title, sub, children }: { title: string; sub?: ReactN
   )
 }
 
-/** Календарь «с — по» + «Сегодня» вместо выбора месяца. */
+/** Период: быстрые кнопки «Сегодня / 7 дней / Месяц / Прошлый» и свои даты «с — по» по кнопке «Даты». */
 export function DateRange({ value, onChange }: { value: { from: string; to: string }; onChange: (v: { from: string; to: string }) => void }) {
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: TZ })
+  const day = (ms: number) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: TZ })
+  const today = day(Date.now())
+  const m0 = today.slice(0, 8) + '01'
+  const prevEnd = day(new Date(`${m0}T12:00:00Z`).getTime() - 864e5)
+  const presets: [string, { from: string; to: string }][] = [
+    ['Сегодня', { from: today, to: today }],
+    ['7 дней', { from: day(Date.now() - 6 * 864e5), to: today }],
+    ['Этот месяц', { from: m0, to: today }],
+    ['Прошлый месяц', { from: prevEnd.slice(0, 8) + '01', to: prevEnd }],
+  ]
+  const hit = presets.find(([, p]) => p.from === value.from && p.to === value.to)
+  const [custom, setCustom] = useState(false)
+  const showDates = custom || !hit
   return (
-    <span className="month-nav">
-      <input type="date" value={value.from} max={value.to} onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })} aria-label="С даты" style={{ width: 'auto' }} />
-      <span>—</span>
-      <input type="date" value={value.to} min={value.from} onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })} aria-label="По дату" style={{ width: 'auto' }} />
-      <button type="button" className="btn ghost sm" onClick={() => onChange({ from: today, to: today })}>
-        Сегодня
+    <span className="month-nav period">
+      {presets.map(([label, p]) => (
+        <button key={label} type="button" className={'btn sm' + (hit?.[0] === label && !custom ? '' : ' ghost')} aria-pressed={hit?.[0] === label && !custom} onClick={() => { setCustom(false); onChange(p) }}>
+          {label}
+        </button>
+      ))}
+      <button type="button" className={'btn sm' + (showDates ? '' : ' ghost')} aria-pressed={showDates} onClick={() => setCustom(!showDates)}>
+        Даты
       </button>
+      {showDates && (
+        <span className="period-dates">
+          <input type="date" value={value.from} max={value.to} onChange={(e) => e.target.value && onChange({ ...value, from: e.target.value })} aria-label="С даты" />
+          <span>—</span>
+          <input type="date" value={value.to} min={value.from} onChange={(e) => e.target.value && onChange({ ...value, to: e.target.value })} aria-label="По дату" />
+        </span>
+      )}
     </span>
   )
 }

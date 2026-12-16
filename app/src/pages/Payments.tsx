@@ -255,7 +255,7 @@ export default function Payments() {
         <section className="card flush">
           {list.length ? (
             <div className="table-wrap">
-              <table>
+              <table className="auto">
                 <thead>
                   <tr>
                     <th>Ученик</th>

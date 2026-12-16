@@ -378,7 +378,7 @@ const hit = (l: Lead, s: string) => l.status === s || l.trial_events.some((e) =>
 const KPI: [string, (l: Lead) => boolean][] = [
   ['Заявок', () => true],
   ['Записано на пробное', (l) => hit(l, 'booked')],
-  ['Пробное проведено', (l) => hit(l, 'attended')],
+  ['Пробное проведено', (l) => hit(l, 'attended') || l.status === 'bought'], // купил — значит пробное было, даже если «пришёл» не отметили
   ['Не пришли', (l) => l.status === 'no_show'],
   ['Ушли (отказ)', (l) => l.status === 'refused'],
   ['Купили абонемент', (l) => l.status === 'bought'],

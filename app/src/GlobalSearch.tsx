@@ -111,7 +111,7 @@ export default function GlobalSearch() {
           if (e.key === 'Escape') setOpen(false)
           if (e.key === 'Enter' && hits?.length) go(hits[0])
         }}
-        placeholder={students ? 'Найти ученика, родителя, телефон' : 'Найти пробник: имя или телефон'}
+        placeholder={students ? 'Ученик, родитель, телефон' : 'Пробник: имя, телефон'}
         aria-label="Поиск по CRM"
       />
       {open && hits && (

@@ -4,6 +4,7 @@ import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, fetchAll, State, money, TZ } from '../lib/ui'
 import { today } from '../lib/refs'
+import { LONG_SHIFT_H } from '../Layout'
 import { TodaySheet, WeekSheet, LessonsSheet, LeadsSheet, type Pay, type Lead, type SaleRow } from './HomeSheets'
 
 // Блок «Главной» (директор, управляющий): сводка дня, «Требует внимания», занятия сегодня и светофор филиалов.
@@ -58,10 +59,12 @@ export default function HomeToday() {
         .gte('created_at', dayStart(t))
         .order('created_at', { ascending: false })
         .then(must),
-      fetchAll<{ id: string; branch_id: string; pay_exempt_until: string | null; sales: { valid_from: string; valid_to: string | null; status: string }[] }>((a, b) =>
-        sb.from('students').select('id, branch_id, pay_exempt_until, sales(valid_from, valid_to, status)').eq('status', 'active').order('id').range(a, b),
+      fetchAll<{ id: string; branch_id: string; pay_exempt_until: string | null; sales: { valid_from: string; valid_to: string | null; status: string }[]; group_members: { left_at: string | null }[] }>((a, b) =>
+        sb.from('students').select('id, branch_id, pay_exempt_until, sales(valid_from, valid_to, status), group_members(left_at)').eq('status', 'active').order('id').range(a, b),
       ),
     ])
+    // открытые смены дольше 12 ч — скорее всего забыли закрыть
+    const longShifts = must(await sb.from('shifts').select('id, branch_id, started_at').is('ended_at', null).lt('started_at', new Date(Date.now() - LONG_SHIFT_H * 3600e3).toISOString())) as { id: string; branch_id: string | null }[]
     return {
       t,
       branches: branches as { id: string; name: string; address: string | null; hours: unknown }[],
@@ -72,6 +75,7 @@ export default function HomeToday() {
       leadsToday: leadsToday as unknown as Lead[],
       salesToday: salesToday as unknown as SaleRow[],
       students,
+      longShifts,
     }
   }, [])
 
@@ -118,6 +122,8 @@ export default function HomeToday() {
     { n: past.length, title: 'Занятия без отметок', hint: topTrainers || 'за последние 30 дней', to: '/attendance', btn: 'Открыть', red: true },
     { n: trials.length, title: 'Пробное прошло — не отмечено', hint: 'Пришёл или не пришёл — отметить в «Напоминаниях»', to: '/reminders', btn: 'Отметить', red: true },
     { n: noSub.length, title: 'Ходят без действующего абонемента', hint: 'Внести продажу, отметить «ушёл» или льготу', to: '/students?f=nosub', btn: 'Разобрать', red: true },
+    { n: d.longShifts.filter((s) => inB(s.branch_id)).length, title: `Смена открыта больше ${LONG_SHIFT_H} ч`, hint: 'Забыли закрыть — исправить время ухода', to: '/shifts', btn: 'Исправить', red: true },
+    { n: d.students.filter((s) => inB(s.branch_id) && !s.group_members.some((m) => !m.left_at)).length, title: 'Занимаются, но без группы', hint: 'Не попадают в посещаемость — добавить в группу', to: '/students?f=nogroup', btn: 'Открыть', red: false },
     { n: noAddr.length, title: 'Филиалы без адреса или часов', hint: 'Адрес не попадает в напоминание о пробном', to: '/branches', btn: 'Заполнить', red: false },
   ].filter((x) => x.n > 0)
 
@@ -131,57 +137,6 @@ export default function HomeToday() {
           </button>
         </div>
       )}
-      <div className="kpis" style={{ marginBottom: 14 }}>
-        {seeMoney && (
-          <button className="card kpi tile" onClick={() => setSheet('today')}>
-            <span>Оплачено сегодня</span>
-            <b>{money(sum(payToday))}</b>
-            <small className="muted">{payToday.filter((p) => p.kind !== 'refund').length} оплат · подробнее ›</small>
-          </button>
-        )}
-        {seeMoney && (
-          <button className="card kpi tile" onClick={() => setSheet('week')}>
-            <span>За 7 дней</span>
-            <b>{money(sum(pays))}</b>
-            <small className="muted">{pays.filter((p) => p.kind !== 'refund').length} оплат · подробнее ›</small>
-          </button>
-        )}
-        <button className="card kpi tile" onClick={() => setSheet('lessons')}>
-          <span>Занятий сегодня</span>
-          <b>{lessons.length}</b>
-          <small className="muted">
-            отмечено {lessons.filter(marked).length} из {lessons.length} ›
-          </small>
-        </button>
-        {!branch && (
-          <button className="card kpi tile" onClick={() => setSheet('leads')}>
-            <span>Новых заявок</span>
-            <b>{d.leadsToday.length}</b>
-            <small className="muted">продаж сегодня: {d.salesToday.length} ›</small>
-          </button>
-        )}
-      </div>
-      {sheet === 'today' && <TodaySheet list={payToday.map(named)} onClose={() => setSheet(null)} />}
-      {sheet === 'week' && (
-        <WeekSheet
-          list={pays.map(named)}
-          from0={shift(d.t, -6)}
-          to0={d.t}
-          load={async (f, to) =>
-            (
-              await fetchAll<Pay>((a, b) =>
-                sb.from('payments').select(paySel).gte('paid_at', dayStart(f)).lt('paid_at', dayStart(shift(to, 1))).order('id').range(a, b),
-              )
-            )
-              .filter((p) => inB(p.branch_id))
-              .map(named)
-          }
-          onClose={() => setSheet(null)}
-        />
-      )}
-      {sheet === 'lessons' && <LessonsSheet list={lessons} branchName={bName} onClose={() => setSheet(null)} />}
-      {sheet === 'leads' && <LeadsSheet leads={d.leadsToday} sales={d.salesToday} branchName={bName} onClose={() => setSheet(null)} />}
-
       <div className="today-cols">
         <section className="card">
           <h3 className="today-h bad">Требует внимания</h3>
@@ -226,6 +181,57 @@ export default function HomeToday() {
         </section>
       </div>
 
+      {sheet === 'today' && <TodaySheet list={payToday.map(named)} onClose={() => setSheet(null)} />}
+      {sheet === 'week' && (
+        <WeekSheet
+          list={pays.map(named)}
+          from0={shift(d.t, -6)}
+          to0={d.t}
+          load={async (f, to) =>
+            (
+              await fetchAll<Pay>((a, b) =>
+                sb.from('payments').select(paySel).gte('paid_at', dayStart(f)).lt('paid_at', dayStart(shift(to, 1))).order('id').range(a, b),
+              )
+            )
+              .filter((p) => inB(p.branch_id))
+              .map(named)
+          }
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === 'lessons' && <LessonsSheet list={lessons} branchName={bName} onClose={() => setSheet(null)} />}
+      {sheet === 'leads' && <LeadsSheet leads={d.leadsToday} sales={d.salesToday} branchName={bName} onClose={() => setSheet(null)} />}
+
+      <div className="kpis" style={{ margin: '14px 0' }}>
+        {seeMoney && (
+          <button className="card kpi tile" onClick={() => setSheet('today')}>
+            <span>Оплачено сегодня</span>
+            <b>{money(sum(payToday))}</b>
+            <small className="muted">{payToday.filter((p) => p.kind !== 'refund').length} оплат · подробнее ›</small>
+          </button>
+        )}
+        {seeMoney && (
+          <button className="card kpi tile" onClick={() => setSheet('week')}>
+            <span>За 7 дней</span>
+            <b>{money(sum(pays))}</b>
+            <small className="muted">{pays.filter((p) => p.kind !== 'refund').length} оплат · подробнее ›</small>
+          </button>
+        )}
+        <button className="card kpi tile" onClick={() => setSheet('lessons')}>
+          <span>Занятий сегодня</span>
+          <b>{lessons.length}</b>
+          <small className="muted">
+            отмечено {lessons.filter(marked).length} из {lessons.length} ›
+          </small>
+        </button>
+        {!branch && (
+          <button className="card kpi tile" onClick={() => setSheet('leads')}>
+            <span>Новых заявок</span>
+            <b>{d.leadsToday.length}</b>
+            <small className="muted">продаж сегодня: {d.salesToday.length} ›</small>
+          </button>
+        )}
+      </div>
       {d.branches.length > 1 && (
         <>
           <div className="toolbar" style={{ margin: '18px 0 10px', alignItems: 'center' }}>

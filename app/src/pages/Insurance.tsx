@@ -83,7 +83,7 @@ export default function Insurance() {
         <section className="card flush">
           {data?.rows.length ? (
             <div className="table-wrap">
-              <table>
+              <table className="auto">
                 <thead>
                   <tr>
                     <th>Сотрудник</th>

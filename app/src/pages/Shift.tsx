@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Icon, act, fmtDateTime, fmtMinutes } from '../lib/ui'
+import { LONG_SHIFT_H } from '../Layout'
 
 type ShiftRow = {
   id: string
@@ -34,6 +35,7 @@ export default function Shift() {
 
   const open = data?.shifts.find((s) => !s.ended_at)
   const done = data?.shifts.filter((s) => s.ended_at) ?? []
+  const long = !!open && now - new Date(open.started_at).getTime() > LONG_SHIFT_H * 3600e3
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()
   const monthMin = done.filter((s) => new Date(s.started_at).getTime() >= monthStart).reduce((t, s) => t + (s.duration_min ?? 0), 0)
 
@@ -45,12 +47,17 @@ export default function Shift() {
           {open ? (
             <>
               <div>
-                <span className="badge ok">Смена идёт</span>
+                {long ? <span className="badge bad">Смена не закрыта</span> : <span className="badge ok">Смена идёт</span>}
                 <h2>{fmtMinutes(Math.max(0, Math.round((now - new Date(open.started_at).getTime()) / 60000)))}</h2>
                 <p className="muted">
                   с {fmtDateTime(open.started_at)}
                   {open.branches && ` · ${open.branches.name}`}
                 </p>
+                {long && (
+                  <p className="alert bad">
+                    Смена идёт больше {LONG_SHIFT_H} часов — похоже, её забыли закрыть. Завершите её сейчас и попросите управляющего исправить время ухода в «Сменах сотрудников».
+                  </p>
+                )}
               </div>
               <form
                 className="row"
@@ -103,7 +110,7 @@ export default function Shift() {
           <h3>История смен</h3>
           {done.length ? (
             <div className="table-wrap">
-              <table>
+              <table className="auto">
                 <thead>
                   <tr>
                     <th>Начало</th>

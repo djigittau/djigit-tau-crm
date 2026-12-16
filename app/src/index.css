@@ -516,3 +516,25 @@ button.me:hover { background: var(--panel-2); }
 
 tr.sub > td:first-child { padding-left: 28px; }
 .month-nav { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }
+
+/* 17.12: телефон и iPad — вкладки раздела переносятся, а не уходят за край */
+@media (max-width: 900px) { .tabs5 { flex-wrap: wrap; overflow-x: visible; row-gap: 0; } .tabs5 a { padding: 10px 10px 8px; } }
+/* Период: быстрые кнопки + свои даты */
+.period .period-dates { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.period .period-dates input { width: auto; }
+@media (max-width: 700px) { .period { width: 100%; } .period .period-dates { width: 100%; } .period .period-dates input { flex: 1; min-width: 0; } }
+/* Забытая смена */
+.shift-warn { display: block; margin-bottom: 14px; text-decoration: none; }
+/* Списки: «Показать ещё» */
+.more-row { display: flex; justify-content: center; padding: 12px; }
+/* Таблицы-карточки на телефоне: подпись столбца берётся из заголовка автоматически (main.tsx) */
+@media (max-width: 700px) {
+  table.auto thead { display: none; }
+  table.auto, table.auto tbody, table.auto tr, table.auto td { display: block; width: 100%; }
+  table.auto tr { padding: 10px 14px; border-bottom: 1px solid var(--line-soft); }
+  table.auto td { padding: 3px 0; border: 0; text-align: left; }
+  table.auto td:empty { display: none; }
+  table.auto td[data-l]:not(:first-child)::before { content: attr(data-l) ': '; color: var(--muted); font-size: 12.5px; }
+  table.auto td:first-child { font-size: 15px; }
+  table.auto td.num { text-align: left; }
+}
