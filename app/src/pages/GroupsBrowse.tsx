@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { sb, type Profile } from '../lib/supabase'
-import { useLoad, must, State, Empty, Modal, Icon, initials, tenure, years } from '../lib/ui'
+import { useLoad, must, State, Empty, Modal, Icon, initials, tenure, years, act } from '../lib/ui'
 import { studentPhotoUrl } from '../lib/photo'
 import { age, STUDENT_STATUS, WEEKDAYS } from '../lib/refs'
 import { StaffHead, StaffProps } from './StaffCard'
@@ -138,10 +138,10 @@ function GroupView({ g, onBack, limited }: { g: BrowseGroup; onBack: () => void;
         )}
       </div>
       {adding && (
-        <StudentForm
-          groupId={g.id}
+        <AttachPupil
+          g={g}
           onClose={() => setAdding(false)}
-          onSaved={() => {
+          onDone={() => {
             setAdding(false)
             setV(v + 1)
           }}
@@ -159,6 +159,52 @@ function GroupView({ g, onBack, limited }: { g: BrowseGroup; onBack: () => void;
       </section>
       <GroupPupils key={v} groupId={g.id} limited={limited} />
     </>
+  )
+}
+
+type Found = { id: string; full_name: string; birth_date: string | null; status: string; group_id: string | null; group_name: string | null }
+
+// Тренер прикрепляет к своей группе уже существующего ученика: поиск по филиалу группы (миграция 0048).
+function AttachPupil({ g, onClose, onDone }: { g: BrowseGroup; onClose: () => void; onDone: () => void }) {
+  const [q, setQ] = useState('')
+  const { data, loading } = useLoad(async () => (q.trim().length < 2 ? [] : (must(await sb.rpc('trainer_find_students', { p_group: g.id, p_q: q })) as Found[])), [q])
+  async function attach(s: Found) {
+    if (s.group_id && !confirm(`Перевести «${s.full_name}» из группы «${s.group_name}» в «${g.name}»?`)) return
+    if (await act(async () => must(await sb.rpc('trainer_attach_student', { p_student: s.id, p_group: g.id })), 'Ученик прикреплён к группе')) onDone()
+  }
+  return (
+    <Modal title={`Добавить в группу · ${g.name}`} onClose={onClose}>
+      <input autoFocus placeholder="Имя ученика" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Поиск ученика" />
+      {q.trim().length < 2 ? (
+        <p className="muted small">Начните вводить имя — покажем учеников вашего филиала</p>
+      ) : loading && !data?.length ? (
+        <p className="muted small">Поиск…</p>
+      ) : data?.length ? (
+        <table>
+          <tbody>
+            {data.map((s) => (
+              <tr key={s.id}>
+                <td>
+                  <b>{s.full_name}</b>
+                  <small className="muted block">{[s.birth_date && years(age(s.birth_date)!), STUDENT_STATUS[s.status], s.group_name ?? 'без группы'].filter(Boolean).join(' · ')}</small>
+                </td>
+                <td className="act">
+                  {s.group_id === g.id ? (
+                    <span className="badge ok">уже в группе</span>
+                  ) : (
+                    <button className="btn sm" onClick={() => attach(s)}>
+                      Прикрепить
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted small">Никого не нашли</p>
+      )}
+    </Modal>
   )
 }
 

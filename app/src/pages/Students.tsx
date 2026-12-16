@@ -126,7 +126,7 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
   return (
     <>
       <PageHead title={frozen ? 'Заморозка' : me.role === 'trainer' ? 'Мои ученики' : 'Ученики'} sub={data ? `Найдено: ${list.length}` : undefined}>
-        {(canEdit || pilot) && (
+        {canEdit && (
           <button className="btn" onClick={() => setEditing('new')}>
             <Icon name="plus" /> Добавить ученика
           </button>
