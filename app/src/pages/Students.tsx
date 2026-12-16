@@ -51,7 +51,7 @@ export function useTrainerEdit() {
   const { data } = useLoad(async () => {
     if (me.role !== 'trainer') return false
     const v = (await sb.from('crm_settings').select('value').eq('key', 'trainer_edit_students').maybeSingle()).data?.value
-    return Array.isArray(v) && v.includes(me.id)
+    return Array.isArray(v) && (v.includes('*') || v.includes(me.id)) // "*" — все тренеры (миграция 0047)
   }, [me.id])
   return !!data
 }
