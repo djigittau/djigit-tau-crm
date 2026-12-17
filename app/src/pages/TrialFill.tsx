@@ -81,6 +81,8 @@ export function TrialForm({ onSaved }: { onSaved: () => void }) {
   }
 
   const d = refs.data
+  // Тот же ребёнок с того же телефона — вторую заявку не даём (база тоже не даст, миграция 0049).
+  const dupe = same.find((s) => s.child_name.trim().toLowerCase() === f.child_name.trim().toLowerCase())
   return (
     <form className="form-grid" onSubmit={save}>
       <Field label="Телефон родителя *">
@@ -89,7 +91,13 @@ export function TrialForm({ onSaved }: { onSaved: () => void }) {
       <Field label="Имя родителя">
         <input value={f.parent_name} onChange={(e) => setF({ ...f, parent_name: e.target.value })} />
       </Field>
-      {same.length > 0 && (
+      {dupe && (
+        <div className="alert bad full">
+          Заявка на «{dupe.child_name}» с этого номера уже есть — {TRIAL_STATUS[dupe.status]}
+          {dupe.manager ? `, ответственный: ${dupe.manager}` : ''}. Откройте её в «Пробниках», вторую создавать не нужно.
+        </div>
+      )}
+      {same.length > 0 && !dupe && (
         <div className="alert full">
           С этого номера уже есть заявки: {same.map((s) => `${s.child_name} — ${TRIAL_STATUS[s.status]}${s.manager ? ` (ответственный: ${s.manager})` : ''}`).join('; ')}. Новая заявка привяжется к тому же родителю.
         </div>
@@ -143,7 +151,7 @@ export function TrialForm({ onSaved }: { onSaved: () => void }) {
         <textarea value={f.comment} onChange={(e) => setF({ ...f, comment: e.target.value })} />
       </Field>
       <div className="full">
-        <button className="btn" disabled={busy}>
+        <button className="btn" disabled={busy || !!dupe}>
           {busy ? 'Сохранение…' : 'Сохранить заявку'}
         </button>
       </div>
