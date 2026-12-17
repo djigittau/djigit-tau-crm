@@ -24,6 +24,7 @@ import Salaries from './pages/Salaries'
 import Expenses from './pages/Expenses'
 import Insurance from './pages/Insurance'
 import Fines from './pages/Fines'
+import KaspiCheck from './pages/KaspiCheck'
 import Analytics from './pages/Analytics'
 import AmoCRM from './pages/AmoCRM'
 import Audit from './pages/Audit'
@@ -51,6 +52,7 @@ const PAGES: Record<string, () => React.JSX.Element> = {
   '/expenses': () => <Expenses title="Дополнительные расходы" />,
   '/insurance': Insurance,
   '/fines': Fines,
+  '/kaspi': KaspiCheck,
   '/analytics': Analytics,
   '/amocrm': AmoCRM,
   '/audit': Audit,

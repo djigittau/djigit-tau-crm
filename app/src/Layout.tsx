@@ -35,6 +35,8 @@ export const MENU: MenuItem[] = [
   { to: '/expenses', label: 'Доп. расходы', icon: 'layers', roles: ['director'], group: 'Деньги' },
   { to: '/insurance', label: 'Медстраховка', icon: 'plus', roles: ['director'], group: 'Деньги' },
   { to: '/fines', label: 'Штрафы', icon: 'x', roles: OFFICE, group: 'Деньги' },
+  // Сверка оплат с выпиской Kaspi — раз в месяц, только директор (17.12). Ничего не пишет в базу.
+  { to: '/kaspi', label: 'Сверка с Kaspi', icon: 'check', roles: ['director'], group: 'Деньги' },
   { to: '/employees', label: 'Сотрудники', icon: 'user', roles: ['director', 'manager', 'admin'], group: 'Команда' },
   { to: '/branches', label: 'Филиалы', icon: 'building', roles: OFFICE, group: 'Команда' },
   { to: '/audit', label: 'Журнал действий', icon: 'lock', roles: ['director', 'manager', 'admin'], group: 'Команда' },
@@ -42,7 +44,7 @@ export const MENU: MenuItem[] = [
 ]
 // Слева — разделы, внутри раздела — вкладки. Короткие подписи вкладок.
 const SECTION_ICON: Record<string, IconName> = { Клиенты: 'users', Занятия: 'calendar', Деньги: 'layers', Команда: 'building' }
-const SHORT: Record<string, string> = { 'Аналитика и LTV': 'Аналитика', 'Аренда и коммунальные': 'Аренда', 'Смены сотрудников': 'Смены', 'Журнал действий': 'Журнал', 'Интеграция amoCRM': 'amoCRM', Медстраховка: 'Страховка', 'Доп. расходы': 'Расходы' }
+const SHORT: Record<string, string> = { 'Аналитика и LTV': 'Аналитика', 'Аренда и коммунальные': 'Аренда', 'Смены сотрудников': 'Смены', 'Журнал действий': 'Журнал', 'Интеграция amoCRM': 'amoCRM', Медстраховка: 'Страховка', 'Доп. расходы': 'Расходы', 'Сверка с Kaspi': 'Kaspi' }
 // Первая страница — своя работа: офис — «Главная», продажи — кому написать, тренер — отметить занятия.
 export const homeOf = (r: Role) => (r === 'sales' ? '/reminders' : r === 'trainer' ? '/attendance' : '/')
 export const LONG_SHIFT_H = 12 // смена дольше — скорее всего забыли закрыть
