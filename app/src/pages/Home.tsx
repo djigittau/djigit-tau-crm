@@ -5,7 +5,8 @@ import { useMe } from '../lib/auth'
 import { useLoad, must, fetchAll, State, PageHead, Empty, fmtDateTime, fmtDate, money, DateRange } from '../lib/ui'
 import HomeToday from './HomeToday'
 import HomeSales from './HomeSales'
-import { monthBounds, thisPeriod } from '../lib/refs'
+import { monthBounds, thisPeriod, loadBranches } from '../lib/refs'
+import { KPI } from './Trials'
 
 type OpenShift = { id: string; started_at: string; profiles: { full_name: string } | null; branches: { name: string } | null }
 
@@ -38,7 +39,12 @@ export default function Home() {
   return (
     <>
       <PageHead title={`Здравствуйте, ${me.full_name.split(' ')[0]}`} sub={new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })} />
+      {me.role === 'director' && <MonthMoney students={data?.students} />}
       <HomeToday />
+      <div className="grid-2">
+        <Funnel />
+        <Events />
+      </div>
       <State loading={loading} error={error}>
         {data && (
           <div className="kpis">
@@ -50,7 +56,6 @@ export default function Home() {
         )}
       </State>
       <HomeSales />
-      {me.role === 'director' && <MonthMoney />}
       {data && (
         <section className="card">
           <h3>Сейчас на смене · {data.open.length}</h3>
@@ -105,7 +110,87 @@ const monthOf = (r: Row) => (r.paid_at ? new Date(r.paid_at).toLocaleDateString(
 const dayOfRow = (r: Row) => (r.paid_at ? new Date(r.paid_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }) : (r.spent_on ?? r.paid_on ?? ''))
 const mName = (m: string, long = false) => new Date(m + '-15').toLocaleDateString('ru-RU', long ? { month: 'long', year: 'numeric' } : { month: 'short' })
 
-function MonthMoney() {
+// ---------- воронка пробников за месяц (правила — как у плиток «Пробников») ----------
+function Funnel() {
+  const m0 = thisPeriod().from
+  const { data } = useLoad(
+    async () =>
+      (await fetchAll((a, b) =>
+        sb.from('trial_leads').select('id, status, trial_events(to_status)').gte('created_at', new Date(`${m0}T00:00:00+05:00`).toISOString()).order('id').range(a, b),
+      )) as unknown as Parameters<(typeof KPI)[0][1]>[0][],
+    [m0],
+  )
+  const rows = [0, 1, 2, 5].map((i) => [KPI[i][0], (data ?? []).filter(KPI[i][1]).length] as const)
+  const all = rows[0][1] || 1
+  return (
+    <section className="card">
+      <h3>
+        Воронка пробников · {mName(m0.slice(0, 7), true)}
+      </h3>
+      {!data ? (
+        <div className="loading">Загрузка…</div>
+      ) : (
+        rows.map(([label, n], i) => (
+          <Link key={label} to="/trials" className={'funnel-row' + (i === 3 ? ' best' : '')}>
+            <em style={{ width: `${(n / all) * 100}%` }} />
+            <span>{label}</span>
+            <b>
+              {n} <small>{Math.round((n / all) * 100)}%</small>
+            </b>
+          </Link>
+        ))
+      )}
+    </section>
+  )
+}
+
+// ---------- последние события из журнала (RLS: управляющий — только свои филиалы) ----------
+const EV: Record<string, string> = { students: 'Новый ученик', payments: 'Оплата', trial_leads: 'Заявка на пробное' }
+function Events() {
+  const { data } = useLoad(async () => {
+    const [logs, branches] = await Promise.all([
+      sb.from('audit_logs').select('at, entity, branch_id').eq('action', 'insert').in('entity', Object.keys(EV)).order('at', { ascending: false }).limit(40).then(must),
+      loadBranches(),
+    ])
+    // одна продажа пишет ученика и оплату в одну минуту — показываем одной строкой
+    const out: { key: string; at: string; branch: string; kinds: Set<string> }[] = []
+    for (const l of logs as { at: string; entity: string; branch_id: string | null }[]) {
+      const key = l.at.slice(0, 16) + (l.branch_id ?? '') + (l.entity === 'trial_leads' ? 't' : 's')
+      const prev = out.find((x) => x.key === key)
+      if (prev) prev.kinds.add(l.entity)
+      else out.push({ key, at: l.at, branch: branches.find((b) => b.id === l.branch_id)?.name ?? '', kinds: new Set([l.entity]) })
+    }
+    return out.slice(0, 5)
+  }, [])
+  const label = (k: Set<string>) => (k.has('students') && k.has('payments') ? 'Новый ученик и оплата' : EV[[...k][0]])
+  return (
+    <section className="card">
+      <h3 className="row" style={{ justifyContent: 'space-between' }}>
+        Последние события
+        <Link to="/audit" className="muted small">
+          Журнал ›
+        </Link>
+      </h3>
+      {!data ? (
+        <div className="loading">Загрузка…</div>
+      ) : data.length ? (
+        data.map((e) => (
+          <div key={e.key} className="event-row">
+            <span>
+              {label(e.kinds)}
+              {e.branch && <small className="muted block">{e.branch}</small>}
+            </span>
+            <time className="muted">{fmtDateTime(e.at)}</time>
+          </div>
+        ))
+      ) : (
+        <Empty text="Событий пока нет" icon="clock" />
+      )}
+    </section>
+  )
+}
+
+function MonthMoney({ students }: { students?: number }) {
   const [period, setPeriod] = useState(thisPeriod())
   const month = period.to.slice(0, 7) // график — 6 месяцев до этого
   const { data, loading, error } = useLoad(async () => {
@@ -156,7 +241,7 @@ function MonthMoney() {
         </div>
       </div>
       <State loading={loading && !data} error={error}>
-        <div className="kpis k3">
+        <div className="kpis k4">
           <Link className="card kpi tile" to={`/money?tab=inc&m=${month}`}>
             <span>
               <i className="dot in" /> Выручка за период
@@ -175,6 +260,11 @@ function MonthMoney() {
             <span>Прибыль за период</span>
             <b>{money(cur.inc - cur.out)}</b>
             <small className="muted">выручка − расходы · подробнее ›</small>
+          </Link>
+          <Link className="card kpi tile" to="/students">
+            <span>Активные ученики</span>
+            <b>{students == null ? '…' : students.toLocaleString('ru-RU')}</b>
+            <small className="muted">открыть ›</small>
           </Link>
         </div>
         <div className="grid-2">

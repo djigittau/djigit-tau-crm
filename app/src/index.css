@@ -356,7 +356,7 @@ tr.clickable { cursor: pointer; }
 :root[data-theme=light] .brand img, :root[data-theme=light] .auth-card .logo { filter: brightness(.55) saturate(1.3); }
 
 /* ---------- деньги на главной: цвета серий проверены валидатором (тёмная и светлая тема) ---------- */
-:root { --viz-in: #bb9640; --viz-out: #5b8fd6; }
+:root { --viz-in: #bb9640; --viz-out: #a9a194; }
 :root[data-theme=light] { --viz-in: #a8812c; --viz-out: #3f6fb5; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
 .dot.in { background: var(--viz-in); }
@@ -538,3 +538,68 @@ tr.sub > td:first-child { padding-left: 28px; }
   table.auto td:first-child { font-size: 15px; }
   table.auto td.num { text-align: left; }
 }
+
+/* ===== Стиль 2.0 (18.12): золото на чёрном; ПК — меню слева, iPad — меню значками, телефон — нижняя панель ===== */
+:root { --card-bg: linear-gradient(145deg, #1b1a16, #121210); --card-line: #4a3b24; --nav-on: linear-gradient(100deg, #5a411c, #2c2215); --nav-on-line: #a77d37; --top-h: 64px; }
+:root[data-theme=light] { --card-bg: #fff; --card-line: #e3d9c5; --nav-on: linear-gradient(100deg, #f3e3bb, #fbf4e3); --nav-on-line: #c9a44c; }
+.card { background: var(--card-bg); border-color: var(--card-line); }
+.side nav a.active { background: var(--nav-on); box-shadow: none; border: 1px solid var(--nav-on-line); color: var(--gold-hi); }
+.side nav a { border: 1px solid transparent; }
+.brand { height: auto; min-height: 68px; flex-direction: column; justify-content: center; gap: 4px; padding: 16px 12px 14px; text-align: center; }
+.brand img { height: 38px; }
+.brand b { font-family: Georgia, 'Times New Roman', serif; font-size: 17px; letter-spacing: .16em; color: var(--gold-hi); }
+.brand b span { font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif; font-size: 11px; letter-spacing: .06em; color: var(--muted); margin-top: 2px; }
+.shell.mini .brand img { height: 26px; }
+.top-logo, .tabbar { display: none; }
+.content { --gap: 16px; }
+
+/* iPad и узкий ноутбук: меню всегда значками, без выезжающей шторки */
+@media (min-width: 701px) and (max-width: 1100px) {
+  .shell, .shell.mini { --side: 68px; }
+  .side, .shell.mini .side { transform: none; width: var(--side); }
+  .shell .brand b, .shell .side nav span, .shell .side-foot span, .nav-head { display: none !important; }
+  .shell .brand, .shell .side nav a, .shell .nav-btn { justify-content: center; padding: 0; }
+  .shell .brand { padding: 14px 0; }
+  .shell .brand img { height: 26px; }
+  .shell .nav-cnt { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+  .main, .shell.mini .main { margin-left: var(--side); }
+  .burger, .collapse { display: none !important; }
+  .shell.open .dim { display: none; }
+}
+
+/* Телефон: шапка с орлом по центру, поиск второй строкой, нижняя панель вместо меню */
+@media (max-width: 700px) {
+  :root { --top-h: 108px; }
+  .top { height: auto; flex-wrap: wrap; row-gap: 8px; padding: 8px 12px 10px; }
+  .top .burger { order: 0; }
+  .top-logo { order: 1; flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; min-width: 0; }
+  .top-logo img { height: 26px; }
+  .top-logo b { font-family: Georgia, 'Times New Roman', serif; font-size: 16px; letter-spacing: .14em; color: var(--gold-hi); white-space: nowrap; }
+  :root[data-theme=light] .top-logo img { filter: brightness(.55) saturate(1.3); }
+  .top > .icon-btn:not(.burger) { order: 2; }
+  .me-wrap { order: 3; }
+  .gsearch { order: 4; flex: 1 1 100%; width: 100%; }
+  .tabs5 { top: var(--top-h); }
+  .content { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .toasts { bottom: calc(92px + env(safe-area-inset-bottom)); }
+  .tabbar { display: flex; position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 32; justify-content: space-around; gap: 2px; padding: 6px 4px; border-radius: 22px; background: var(--top-bg); backdrop-filter: blur(12px); border: 1px solid var(--card-line); box-shadow: 0 10px 30px var(--shadow); }
+  .tabbar a, .tabbar button { position: relative; flex: 1; min-width: 0; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1px solid transparent; border-radius: 16px; background: none; color: var(--muted); text-decoration: none; font-size: 12px; padding: 4px 2px; }
+  .tabbar span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tabbar a.active { background: var(--nav-on); border-color: var(--nav-on-line); color: var(--gold-hi); }
+  .tabbar .nav-cnt { position: absolute; top: 2px; right: 10%; min-width: 18px; height: 18px; padding: 0 5px; font-size: 11px; }
+}
+.tabs5 { top: var(--top-h); }
+/* Главная 2.0: 4 плитки денег, воронка, события */
+.kpis.k4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .kpis.k4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.funnel-row { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 6px; border-radius: 9px; overflow: hidden; color: var(--text); text-decoration: none; min-height: 44px; }
+.funnel-row em { position: absolute; inset: 0 auto 0 0; background: rgba(201,164,76,.12); }
+.funnel-row.best em { background: linear-gradient(90deg, rgba(201,164,76,.55), rgba(201,164,76,.18)); }
+.funnel-row span, .funnel-row b { position: relative; }
+.funnel-row b small { color: var(--muted); font-weight: 500; margin-left: 6px; }
+.funnel-row:hover { outline: 1px solid var(--gold-lo); }
+.event-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+.event-row time { font-size: 12.5px; white-space: nowrap; }
+/* уведомления не перехватывают нажатия — кроме крестика */
+.toasts { pointer-events: none; }
+.toast-x { pointer-events: auto; }

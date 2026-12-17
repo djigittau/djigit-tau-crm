@@ -45,6 +45,7 @@ export const MENU: MenuItem[] = [
 // Слева — разделы, внутри раздела — вкладки. Короткие подписи вкладок.
 const SECTION_ICON: Record<string, IconName> = { Клиенты: 'users', Занятия: 'calendar', Деньги: 'layers', Команда: 'building' }
 const SHORT: Record<string, string> = { 'Аналитика и LTV': 'Аналитика', 'Аренда и коммунальные': 'Аренда', 'Смены сотрудников': 'Смены', 'Журнал действий': 'Журнал', 'Интеграция amoCRM': 'amoCRM', Медстраховка: 'Страховка', 'Доп. расходы': 'Расходы', 'Сверка с Kaspi': 'Kaspi' }
+const BOTTOM: Partial<Record<Role, string[]>> = { trainer: ['/attendance', '/students', '/groups', '/schedule'], sales: ['/reminders', '/trials', '/shift'] }
 // Первая страница — своя работа: офис — «Главная», продажи — кому написать, тренер — отметить занятия.
 export const homeOf = (r: Role) => (r === 'sales' ? '/reminders' : r === 'trainer' ? '/attendance' : '/')
 export const LONG_SHIFT_H = 12 // смена дольше — скорее всего забыли закрыть
@@ -118,6 +119,13 @@ export default function Layout() {
   const tabs = section && section.list.length > 1 ? section.list : null
   const title = section && section.key !== cur?.to ? section.label : cur?.label ?? ''
   const meItems = items.filter((m) => m.group === 'me')
+  // Нижняя панель телефона: офис — первые 4 раздела; тренер и продажи — их главные страницы.
+  const bottom: { to: string; label: string; icon: IconName; n: number; on: boolean }[] = classic
+    ? (BOTTOM[me.role] ?? [])
+        .map((to) => items.find((m) => m.to === to))
+        .filter((m): m is MenuItem => !!m)
+        .map((m) => ({ to: m.to, label: SHORT[m.label] ?? m.label, icon: m.icon, n: cnt[m.to] ?? 0, on: m === cur }))
+    : side.slice(0, 4).map((s) => ({ to: s.to, label: s.label, icon: s.icon, n: s.list.reduce((t, m) => t + (cnt[m.to] ?? 0), 0), on: s === section }))
 
   return (
     <div className={'shell' + (mini ? ' mini' : '') + (open ? ' open' : '')}>
@@ -125,7 +133,7 @@ export default function Layout() {
         <div className="brand">
           <img src="eagle.png" alt="" />
           <b>
-            DJIGIT TAU<span>CRM</span>
+            DJIGIT TAU<span>студия кавказского танца</span>
           </b>
         </div>
         {classic ? (
@@ -182,6 +190,10 @@ export default function Layout() {
             <Icon name="menu" />
           </button>
           <h2>{title}</h2>
+          <NavLink to={homeOf(me.role)} className="top-logo" aria-label="DJIGIT TAU — первая страница">
+            <img src="eagle.png" alt="" />
+            <b>DJIGIT TAU</b>
+          </NavLink>
           <GlobalSearch />
           <ThemeToggle />
           <div className="me-wrap">
@@ -238,6 +250,20 @@ export default function Layout() {
           )}
           <Outlet />
         </div>
+        {/* Телефон: нижняя панель — 4 главных раздела роли и «Ещё» (открывает всё меню). */}
+        <nav className="tabbar" aria-label="Быстрое меню">
+          {bottom.map((t) => (
+            <NavLink key={t.to} to={t.to} end={t.to === '/'} className={() => (t.on ? 'active' : '')}>
+              <Icon name={t.icon} size={22} />
+              <span>{t.label}</span>
+              {t.n ? <b className="nav-cnt">{t.n}</b> : null}
+            </NavLink>
+          ))}
+          <button type="button" onClick={() => setOpen(true)}>
+            <Icon name="menu" size={22} />
+            <span>Ещё</span>
+          </button>
+        </nav>
         {importing && <ImportExcel onClose={() => setImporting(false)} />}
       </main>
     </div>

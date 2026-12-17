@@ -58,7 +58,7 @@ export function Toasts() {
     push = (t) => {
       setList((l) => [...l, t])
       // успех исчезает сам, ошибка — только по крестику, чтобы успели прочитать
-      if (!t.bad) setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), 3500)
+      setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), t.bad ? 8000 : 3500) // ошибку дольше, но не навсегда: висящие ошибки закрывали кнопки
     }
   }, [])
   return (

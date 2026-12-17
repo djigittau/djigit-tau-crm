@@ -375,7 +375,7 @@ type Stats = { total: number; booked: number; attended: number; noShow: number; 
 // Плитки воронки (доска и профиль продажника): каждая, кроме конверсии, открывает список своих заявок.
 // Условия те же, что в stats() у страницы.
 const hit = (l: Lead, s: string) => l.status === s || l.trial_events.some((e) => e.to_status === s)
-const KPI: [string, (l: Lead) => boolean][] = [
+export const KPI: [string, (l: Lead) => boolean][] = [ // те же правила — в воронке на «Главной»
   ['Заявок', () => true],
   ['Записано на пробное', (l) => hit(l, 'booked')],
   ['Пробное проведено', (l) => hit(l, 'attended') || l.status === 'bought'], // купил — значит пробное было, даже если «пришёл» не отметили
