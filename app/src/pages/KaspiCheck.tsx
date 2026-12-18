@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { sb } from '../lib/supabase'
-import { PageHead, Empty, Icon, act, money, fetchAll, fmtDate } from '../lib/ui'
+import { PageHead, Empty, Icon, act, money, fetchAll, fmtDate, useLoad } from '../lib/ui'
 import { readXlsx, xlsx, download, type Cell } from '../lib/xlsx'
-import { findHeader, parseBank, reconcile, type Bank, type Cols, type Pay, type Result } from '../lib/kaspi'
+import { findHeader, parseBank, reconcile, compareDays, parseDaily, type Bank, type Cols, type Pay, type Result, type Daily } from '../lib/kaspi'
 
 // Сверка оплат Kaspi за месяц (только директор, 17.12). Выписка читается в браузере и никуда не сохраняется;
 // страница ничего не меняет в CRM — только показывает расхождения.
@@ -21,16 +21,134 @@ const almaty = (t: string) => new Date(t).toLocaleDateString('sv-SE', { timeZone
 const shift = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10)
 const time = (at: number) => new Date(at).toLocaleString('ru-RU', { timeZone: 'Asia/Almaty', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
+// ---------- сверка по дням (выписка расчётного счёта: «Продажи с Kaspi.kz за ДД/ММ/ГГГГ») ----------
+type DayPay = { id: string; amount: number; kind: string; paid_at: string; student_id: string | null; student: { full_name: string } | null; branch: { name: string } | null; recv: { full_name: string } | null }
+function DailyCheck({ name, d }: { name: string; d: Daily }) {
+  const [from, to] = d.period.split('|')
+  const [open, setOpen] = useState<string | null>(null)
+  const [onlyBad, setOnlyBad] = useState(true)
+  const { data, error } = useLoad(
+    async () =>
+      fetchAll<DayPay>((a, b) =>
+        sb
+          .from('payments')
+          .select('id, amount, kind, paid_at, student_id, student:students(full_name), branch:branches(name), recv:profiles!payments_received_by_fkey(full_name)')
+          .eq('method', 'kaspi')
+          .gte('paid_at', new Date(`${from}T00:00:00+05:00`).toISOString())
+          .lt('paid_at', new Date(`${shift(to, 1)}T00:00:00+05:00`).toISOString())
+          .order('paid_at')
+          .range(a, b),
+      ),
+    [from, to],
+  )
+  const crm: Record<string, number> = {}
+  for (const p of data ?? []) crm[almaty(p.paid_at)] = (crm[almaty(p.paid_at)] ?? 0) + (p.kind === 'refund' ? -1 : 1) * Number(p.amount)
+  const rows = compareDays(d.days, crm)
+  const bad = rows.filter((r) => Math.abs(r.diff) >= 1)
+  const sumB = rows.reduce((t, r) => t + r.bank, 0), sumC = rows.reduce((t, r) => t + r.crm, 0)
+  const noKaspiYet = from < '2026-12-01' // до 01.12 способ оплаты при загрузке из таблицы не указывался («другое»)
+  const list = onlyBad ? bad : rows
+
+  function exportXlsx() {
+    download(
+      xlsx([
+        { name: 'По дням', rows: [['Дата', 'Kaspi (выписка)', 'CRM (Kaspi)', 'Разница'], ...rows.map((r) => [fmtDate(r.day), r.bank, r.crm, r.diff])] },
+        { name: 'Оплаты CRM', rows: [['Дата', 'Сумма', 'Ученик', 'Филиал', 'Внёс'], ...(data ?? []).map((p) => [fmtDate(almaty(p.paid_at)), (p.kind === 'refund' ? -1 : 1) * Number(p.amount), p.student?.full_name ?? '—', p.branch?.name ?? '—', p.recv?.full_name ?? '—'])] },
+      ]),
+      `Сверка Kaspi по дням ${from} — ${to}.xlsx`,
+    )
+  }
+
+  return (
+    <>
+      <p className="muted">
+        {name}: выписка расчётного счёта, {fmtDate(from)} — {fmtDate(to)}. Kaspi зачисляет одну сумму за день, родителей в выписке не видно — поэтому сверка по дням. Нажмите на день, чтобы увидеть оплаты в CRM.
+      </p>
+      {noKaspiYet && (
+        <div className="alert bad">
+          До 1 декабря оплаты загружались из таблицы без способа оплаты («другое»), поэтому за эти дни в CRM Kaspi будет 0. Точная сверка — с декабрьской выписки.
+        </div>
+      )}
+      {error && <div className="alert bad">{error}</div>}
+      <div className="kpis k4">
+        <div className="card kpi"><span>Kaspi по выписке</span><b>{money(sumB)}</b><small className="muted">{Object.keys(d.days).length} дн.</small></div>
+        <div className="card kpi"><span>Kaspi в CRM</span><b>{data ? money(sumC) : '…'}</b><small className="muted">{data?.length ?? 0} оплат</small></div>
+        <div className="card kpi"><span>Разница</span><b className={Math.abs(sumB - sumC) >= 1 ? 'danger-text' : 'ok-text'}>{data ? money(sumB - sumC) : '…'}</b><small className="muted">плюс — пришло, но не внесено</small></div>
+        <div className="card kpi"><span>Дней с расхождением</span><b className={bad.length ? 'danger-text' : 'ok-text'}>{data ? bad.length : '…'}</b><small className="muted">комиссия Kaspi за период: {money(d.fee)}</small></div>
+      </div>
+      <section className="card flush">
+        <div className="toolbar" style={{ padding: '12px 16px 0', alignItems: 'center' }}>
+          <label className="row" style={{ gap: 8 }}>
+            <input type="checkbox" checked={onlyBad} onChange={(e) => setOnlyBad(e.target.checked)} /> Только дни с расхождением
+          </label>
+          <button className="btn ghost sm" onClick={exportXlsx} disabled={!data}>
+            Скачать отчёт
+          </button>
+        </div>
+        {!data ? (
+          <div className="loading">Загрузка…</div>
+        ) : list.length ? (
+          <div className="table-wrap">
+            <table className="auto">
+              <thead>
+                <tr><th>Дата</th><th className="num">Kaspi</th><th className="num">CRM</th><th className="num">Разница</th></tr>
+              </thead>
+              <tbody>
+                {list.map((r) => (
+                  <Fragment key={r.day}>
+                    <tr className="clickable" onClick={() => setOpen(open === r.day ? null : r.day)}>
+                      <td>{fmtDate(r.day)} {open === r.day ? '▾' : '›'}</td>
+                      <td className="num">{money(r.bank)}</td>
+                      <td className="num">{money(r.crm)}</td>
+                      <td className={'num' + (Math.abs(r.diff) >= 1 ? ' danger-text' : ' ok-text')}>{Math.abs(r.diff) >= 1 ? money(r.diff) : 'совпало'}</td>
+                    </tr>
+                    {open === r.day && (
+                      <tr>
+                        <td colSpan={4}>
+                          {(data ?? []).filter((p) => almaty(p.paid_at) === r.day).map((p) => (
+                            <div key={p.id} className="event-row">
+                              <span>
+                                {p.student_id ? <Link to={`/students?open=${p.student_id}`}>{p.student?.full_name ?? '—'}</Link> : p.student?.full_name ?? '—'}
+                                <small className="muted block">{p.branch?.name} · внёс {p.recv?.full_name ?? '—'}</small>
+                              </span>
+                              <b>{money((p.kind === 'refund' ? -1 : 1) * Number(p.amount))}</b>
+                            </div>
+                          ))}
+                          {!(data ?? []).some((p) => almaty(p.paid_at) === r.day) && <p className="muted">В CRM за этот день оплат Kaspi нет.</p>}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty text="Все дни совпали" icon="check" />
+        )}
+      </section>
+    </>
+  )
+}
+
 export default function KaspiCheck() {
   const [file, setFile] = useState<{ name: string; rows: Cell[][]; head: number; cols: Cols } | null>(null)
   const [res, setRes] = useState<{ r: Result; skipped: number; from: string; to: string; total: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [g, setG] = useState<G>('missing')
+  const [daily, setDaily] = useState<{ name: string; d: Daily } | null>(null)
 
   async function open(f: File) {
     setRes(null)
+    setDaily(null)
     await act(async () => {
-      for (const s of await readXlsx(f)) {
+      const sheets = await readXlsx(f)
+      // выписка расчётного счёта ИП: Kaspi зачисляет одну сумму за день — сверяем по дням
+      for (const s of sheets) {
+        const d = parseDaily(s.rows)
+        if (d) return setDaily({ name: f.name, d })
+      }
+      for (const s of sheets) {
         const h = findHeader(s.rows)
         if (h) return setFile({ name: f.name, rows: s.rows, head: h.row, cols: h.cols })
       }
@@ -136,6 +254,8 @@ export default function KaspiCheck() {
           </>
         )}
       </section>
+
+      {daily && <DailyCheck key={daily.name} name={daily.name} d={daily.d} />}
 
       {res && (
         <>

@@ -117,3 +117,39 @@ export function reconcile(bank: Bank[], pays: Pay[], period: { from: string; to:
   res.extra = pays.filter((p) => !used.has(p) && p.day >= period.from && p.day <= period.to).sort((a, b) => a.at - b.at)
   return res
 }
+
+// ---------- Выписка расчётного счёта ИП (Kaspi Business): одна строка «Продажи с Kaspi.kz за ДД/ММ/ГГГГ» в день ----------
+// Родителей в такой выписке не видно, поэтому сверка идёт по дням: сумма Kaspi за день против оплат Kaspi в CRM за тот же день.
+export type Daily = { days: Record<string, number>; fee: number; other: number; period: string }
+export function parseDaily(rows: Cell[][]): Daily | null {
+  const head = rows.findIndex((r, i) => i < 60 && (r ?? []).some((c) => /кредит/i.test(String(c ?? ''))) && (r ?? []).some((c) => /дата/i.test(String(c ?? ''))))
+  if (head < 0) return null
+  const h = rows[head].map((c) => low(c))
+  const cr = h.findIndex((c) => /кредит/.test(c)), db = h.findIndex((c) => /дебет/.test(c)), pur = h.findIndex((c) => /назнач/.test(c)), dt = h.findIndex((c) => /дата/.test(c))
+  if (cr < 0 || pur < 0) return null
+  const days: Record<string, number> = {}
+  let fee = 0, other = 0
+  for (const r of rows.slice(head + 1)) {
+    if (!parseDate(r?.[dt])) continue // строка нумерации столбцов, итоги, подписи
+    const p = String(r?.[pur] ?? ''), credit = parseAmount(r?.[cr]), debit = db >= 0 ? parseAmount(r?.[db]) : NaN
+    const m = p.match(/Продажи с Kaspi[^\d]*(\d{2})[./](\d{2})[./](\d{4})/i)
+    if (m && credit > 0) {
+      const day = `${m[3]}-${m[2]}-${m[1]}`
+      days[day] = (days[day] ?? 0) + credit
+    } else if (credit > 0) other += credit
+    else if (debit > 0 && /процессинг/i.test(p)) fee += debit
+  }
+  if (!Object.keys(days).length) return null
+  const ds = Object.keys(days).sort()
+  return { days, fee, other, period: `${ds[0]}|${ds[ds.length - 1]}` }
+}
+
+export type DayRow = { day: string; bank: number; crm: number; diff: number }
+// Каждый день из выписки и каждый день с оплатами Kaspi в CRM; разница = Kaspi − CRM (плюс — деньги пришли, а оплату не внесли).
+export function compareDays(bank: Record<string, number>, crm: Record<string, number>): DayRow[] {
+  const all = [...new Set([...Object.keys(bank), ...Object.keys(crm)])].sort()
+  return all.map((day) => {
+    const b = Math.round((bank[day] ?? 0) * 100) / 100, c = Math.round((crm[day] ?? 0) * 100) / 100
+    return { day, bank: b, crm: c, diff: Math.round((b - c) * 100) / 100 }
+  })
+}
