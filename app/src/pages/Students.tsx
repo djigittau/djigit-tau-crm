@@ -5,7 +5,7 @@ import { useMe } from '../lib/auth'
 import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, act, fmtDate, fmtDateTime, money, lessons, initials, tenure, Contact, years } from '../lib/ui'
 import { uploadPhoto, studentPhotoUrl } from '../lib/photo'
 import { DanceInput } from '../lib/DanceInput'
-import { danceId, loadBranches, loadDances, loadGroups, STUDENT_STATUS, GENDER, METHODS, age, today } from '../lib/refs'
+import { danceId, loadBranches, loadDances, loadGroups, STUDENT_STATUS, GENDER, METHODS, age, today, thisMonth, monthName } from '../lib/refs'
 import SaleModal from './SaleModal'
 
 export type StudentRow = Row
@@ -557,6 +557,11 @@ export function StudentForm({ row: r, onClose, onSaved, groupId }: { row?: Row; 
         <Field label="Дата начала обучения">
           <input type="date" value={draft.start_date} onChange={(e) => setDraft({ ...draft, start_date: e.target.value })} />
         </Field>
+        {r && !trainer && (
+          <div className="full">
+            <SalesHistory studentId={r.id} month={thisMonth()} sell={{ branchId: r.branch_id, groupId: currentGroup(r)?.group_id, title: r.full_name }} />
+          </div>
+        )}
         <Field label="Статус">
           <select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
             {Object.entries(STUDENT_STATUS).map(([k, v]) => (
@@ -626,11 +631,13 @@ type Sale = { id: string; branch_id: string; title: string; lessons_total: numbe
 type EditPay = { id: string; amount: string; method: string; date: string; was: string; comment: string }
 type EditSale = { sale: Sale; title: string; lessons: string; price: string; discount: string; from: string; to: string; pays: EditPay[] }
 const almatyDate = (t: string) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
-function SalesHistory({ studentId }: { studentId: string }) {
+// month — только абонемент этого месяца (блок «Оплата за месяц» в окне «Изменить ученика»).
+function SalesHistory({ studentId, month, sell }: { studentId: string; month?: string; sell?: { branchId: string; groupId?: string | null; title: string } }) {
   const me = useMe()
   const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
   const [refund, setRefund] = useState<{ sale: Sale; max: number; amount: string; method: string; reason: string; key: string } | null>(null)
   const [edit, setEdit] = useState<EditSale | null>(null)
+  const [selling, setSelling] = useState(false)
   const { data, reload } = useLoad(async () => {
     const [sales, visits] = await Promise.all([
       sb.from('sales').select('id, branch_id, title, lessons_total, price, discount, amount_due, valid_from, valid_to, status, created_at, payments(id, amount, method, paid_at, kind, comment)').eq('student_id', studentId).order('created_at', { ascending: false }).then(must),
@@ -645,6 +652,10 @@ function SalesHistory({ studentId }: { studentId: string }) {
   const cur = data.sales.find((s) => s.status === 'active')
   const left = cur?.lessons_total ? cur.lessons_total - data.visits.filter((t) => t.slice(0, 10) >= cur.valid_from).length : null
   const paidOf = (s: Sale) => s.payments.reduce((t, p) => t + (p.kind === 'refund' ? -p.amount : p.amount), 0)
+  const shown = month ? data.sales.filter((s) => s.status === 'active' && s.valid_from.slice(0, 7) === month) : data.sales
+  const monthPaid = shown.reduce((t, s) => t + paidOf(s), 0)
+  const monthDue = shown.reduce((t, s) => t + Number(s.amount_due), 0)
+  const lastPrice = data.sales.find((s) => s.status === 'active' && (!month || s.valid_from.slice(0, 7) < month))?.amount_due
 
   async function doRefund() {
     if (!refund) return
@@ -700,14 +711,21 @@ function SalesHistory({ studentId }: { studentId: string }) {
 
   return (
     <>
+      {month ? (
+        <h3>
+          Оплата за {monthName(month)}{' '}
+          <span className={'badge ' + (!shown.length ? 'bad' : monthPaid < monthDue ? 'warn-b' : 'ok')}>{!shown.length ? 'не оплачено' : monthPaid < monthDue ? `долг ${money(monthDue - monthPaid)}` : 'оплачено'}</span>
+        </h3>
+      ) : (
       <h3>
         Абонементы и оплаты
         {left != null && <span className={'badge ' + (left > 2 ? 'ok' : left > 0 ? 'warn-b' : 'bad')}> осталось занятий: {Math.max(0, left)}</span>}
       </h3>
-      {data.sales.length ? (
+      )}
+      {shown.length ? (
         <table>
           <tbody>
-            {data.sales.map((s) => {
+            {shown.map((s) => {
               const paid = paidOf(s)
               return (
                 <tr key={s.id}>
@@ -730,7 +748,7 @@ function SalesHistory({ studentId }: { studentId: string }) {
                     )}
                     {boss && (
                       <button className="btn ghost sm" onClick={() => openEdit(s)}>
-                        Изменить
+                        {month ? 'Изменить оплату' : 'Изменить'}
                       </button>
                     )}
                     {boss && paid > 0 && (
@@ -747,8 +765,28 @@ function SalesHistory({ studentId }: { studentId: string }) {
             })}
           </tbody>
         </table>
+      ) : month ? (
+        boss && sell && (
+          <button type="button" className="btn sm" onClick={() => setSelling(true)}>
+            Принять оплату за {monthName(month)}
+          </button>
+        )
       ) : (
         <p className="muted">Абонементов пока нет</p>
+      )}
+      {selling && month && sell && (
+        <SaleModal
+          studentId={studentId}
+          branchId={sell.branchId}
+          groupId={sell.groupId}
+          title={sell.title}
+          preset={{ name: `Абонемент · ${monthName(month)}`, price: lastPrice ? String(lastPrice) : '', validFrom: `${month}-01` }}
+          onClose={() => setSelling(false)}
+          onDone={() => {
+            setSelling(false)
+            reload()
+          }}
+        />
       )}
       {refund && (
         <Modal

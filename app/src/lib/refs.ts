@@ -74,6 +74,8 @@ export const toLocalInput = (t: string | null) => (t ? new Date(t).toLocaleStrin
 export const fromLocalInput = (v: string) => (v ? new Date(`${v}:00+05:00`).toISOString() : null)
 
 // Месяц студии (YYYY-MM) и его границы: для дат — YYYY-MM-DD, для времени — ISO по Алматы.
+const RU_MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь']
+export const monthName = (m: string) => `${RU_MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`
 export const thisMonth = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }).slice(0, 7)
 /** Период «с — по» (даты включительно) в тех же полях, что monthBounds: d1/t1 — день после `to`. */
 export type Period = { from: string; to: string }

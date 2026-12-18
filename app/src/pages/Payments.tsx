@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, act, money, Contact, TZ, fmtDate, DateRange } from '../lib/ui'
-import { loadBranches, thisMonth, monthBounds, METHODS, thisPeriod, rangeBounds } from '../lib/refs'
+import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, act, money, Contact, TZ, fmtDate } from '../lib/ui'
+import { loadBranches, thisMonth, monthBounds, METHODS, monthName } from '../lib/refs'
 import SaleModal from './SaleModal'
 import { StudentModal, TrainerTiles, useTrainers } from './GroupsBrowse'
 
@@ -29,8 +29,6 @@ type Line = {
   paidAt: string | null // последняя оплата в выбранном месяце
 }
 
-const RU = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь']
-const monthName = (m: string) => `${RU[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`
 const shift = (m: string, k: number) => {
   const [y, mo] = m.split('-').map(Number)
   return new Date(Date.UTC(y, mo - 1 + k, 1)).toISOString().slice(0, 7)
@@ -40,8 +38,8 @@ const dayOf = (t: string) => Number(new Date(t).toLocaleDateString('sv-SE', { ti
 
 export default function Payments() {
   const me = useMe()
-  const [period, setPeriod] = useState(thisPeriod())
-  const month = period.from.slice(0, 7) // для «срока оплаты» и названия абонемента
+  // Всегда целый месяц: период «7 дней» отрезал абонементы с 1-го числа и показывал оплативших как просрочку.
+  const [month, setMonth] = useState(thisMonth())
   const [tab, setTab] = useState<Line['kind']>('unpaid')
   const [f, setF] = useState({ branch: '', trainer: '', group: '', q: '' })
   const [view, setView] = useState<'trainers' | 'list'>(me.role === 'director' ? 'trainers' : 'list')
@@ -51,7 +49,7 @@ export default function Payments() {
   const [topup, setTopup] = useState<{ l: Line; amount: string; method: string; key: string } | null>(null)
 
   const { data, loading, error, reload } = useLoad(async () => {
-    const { d1 } = rangeBounds(period)
+    const { d1 } = monthBounds(month)
     const from = monthBounds(shift(month, -3)).d0 // история для «прошлой оплаты» и обычного дня
     const [students, sales, branches] = await Promise.all([
       fetchAll<Stu>((a, b) =>
@@ -68,9 +66,9 @@ export default function Payments() {
       loadBranches(),
     ])
     return { students, sales, branches }
-  }, [period.from, period.to])
+  }, [month])
 
-  const { d0 } = rangeBounds(period)
+  const { d0 } = monthBounds(month)
   const lines: Line[] = (data?.students ?? []).map((s) => {
     const mine = (data?.sales ?? []).filter((x) => x.student_id === s.id)
     const cur = mine.filter((x) => x.valid_from >= d0)
@@ -165,7 +163,7 @@ export default function Payments() {
 
   return (
     <>
-      <PageHead title="Оплаты" sub={`Кто оплатил с ${fmtDate(period.from)} по ${fmtDate(period.to)} и кто нет`} />
+      <PageHead title="Оплаты" sub={`Кто оплатил за ${monthName(month)} и кто нет`} />
       <div className="seg" role="tablist" style={{ marginBottom: 12 }}>
         <button className={view === 'trainers' ? 'on' : ''} onClick={() => { setView('trainers'); setF({ ...f, trainer: '', group: '' }) }}>
           По тренерам
@@ -183,7 +181,10 @@ export default function Payments() {
         </div>
       )}
       <div className="toolbar">
-        <DateRange value={period} onChange={setPeriod} />
+        <button className="btn ghost sm" onClick={() => setMonth(shift(month, -1))} aria-label="Предыдущий месяц">‹</button>
+        <b style={{ alignSelf: 'center', minWidth: 120, textAlign: 'center' }}>{monthName(month)}</b>
+        <button className="btn ghost sm" onClick={() => setMonth(shift(month, 1))} aria-label="Следующий месяц">›</button>
+        {month !== thisMonth() && <button className="btn ghost sm" onClick={() => setMonth(thisMonth())}>Этот месяц</button>}
         {(data?.branches.length ?? 0) > 1 && (
           <select value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })} aria-label="Филиал">
             <option value="">Все филиалы</option>
