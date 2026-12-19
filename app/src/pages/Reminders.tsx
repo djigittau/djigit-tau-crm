@@ -24,6 +24,10 @@ type Client = { student_id: string; full_name: string; parent_name: string | nul
 type Kind = 'task' | 'new' | 'booked' | 'missed' | 'noshow' | 'attended' | 'thinking'
 
 const SENT = 'Отправлено напоминание' // начало текста отметки в истории
+// итог пробного для блока «Пробные за день»: «думает» и «купил» — тоже пришли
+type Came = 'yes' | 'no' | 'wait'
+const came = (l: { status: string }): Came => (['attended', 'thinking', 'bought'].includes(l.status) ? 'yes' : l.status === 'no_show' ? 'no' : 'wait')
+const CAME_LABEL: Record<string, string> = { attended: 'пришёл', thinking: 'пришёл, думает', bought: 'купил абонемент', no_show: 'не пришёл' }
 const day = (d: Date | string) => new Date(d).toLocaleDateString('sv-SE', { timeZone: TZ })
 const shift = (d: string, n: number) => new Date(new Date(d + 'T12:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10)
 const dayLabel = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
@@ -72,6 +76,23 @@ export default function Reminders() {
   const clients = useLoad(async () => must(await sb.rpc('renewals')) as unknown as Client[], [])
   const renew = clients.data ?? []
 
+  // «Пробные за день» (только отдел продаж): все пробные выбранного дня, отмеченные не пропадают
+  const sales = me.role === 'sales'
+  const [dayF, setDayF] = useState<Came | ''>('')
+  const dayTrials = useLoad(async () => {
+    if (!sales) return [] as Lead[]
+    return must(
+      await sb
+        .from('trial_leads')
+        .select('id, child_name, parent_name, phone, status, trial_at, created_at, branch:branches(name, address), trial_events(id, kind, text, done, due_at, created_at)')
+        .gte('trial_at', `${pick}T00:00:00+05:00`)
+        .lt('trial_at', `${shift(pick, 1)}T00:00:00+05:00`)
+        .order('trial_at'),
+    ) as unknown as Lead[]
+  }, [pick, sales])
+  const dayList = dayTrials.data ?? []
+  const dayCount = (c: Came) => dayList.filter((l) => came(l) === c).length
+
   const sentToday = (l: Lead) => l.trial_events.some((e) => e.kind === 'comment' && e.text?.startsWith(SENT) && day(e.created_at) === today)
   // сегодня — задачи на сегодня и просроченные; другой день — задачи на этот день
   const tasks = (l: Lead) => l.trial_events.filter((e) => e.kind === 'task' && !e.done && e.due_at && (isToday ? day(e.due_at) <= today : day(e.due_at) === pick))
@@ -90,6 +111,7 @@ export default function Reminders() {
     thinking: isToday ? leads.filter((l) => l.status === 'thinking' && !sentToday(l)) : [],
   }
   const renewShown = isToday ? renew : []
+  const dayShown = dayList.filter((l) => !dayF || came(l) === dayF).sort((a, b) => (a.branch?.name ?? '').localeCompare(b.branch?.name ?? '') || byTrial(a, b))
   const total = Object.values(lists).reduce((t, x) => t + x.length, 0) + renewShown.length
 
   async function markSent(l: Lead, k: Exclude<Kind, 'task'>) {
@@ -104,7 +126,10 @@ export default function Reminders() {
   }
   // быстрая отметка результата пробного прямо из напоминаний
   async function setResult(l: Lead, status: 'attended' | 'no_show') {
-    if (await act(async () => must(await sb.from('trial_leads').update({ status }).eq('id', l.id)), status === 'attended' ? 'Отмечено: пришёл' : 'Отмечено: не пришёл')) reload()
+    if (await act(async () => must(await sb.from('trial_leads').update({ status }).eq('id', l.id)), status === 'attended' ? 'Отмечено: пришёл' : 'Отмечено: не пришёл')) {
+      reload()
+      dayTrials.reload()
+    }
   }
   async function taskDone(e: Ev) {
     if (await act(async () => must(await sb.from('trial_events').update({ done: true }).eq('id', e.id)), 'Задача выполнена')) reload()
@@ -243,8 +268,51 @@ export default function Reminders() {
             </div>
           </section>
         )}
+        {sales && dayList.length > 0 && (
+          <section className="card flush">
+            <div className="board-head">
+              <b>
+                Пробные за день <span className="badge">{dayList.length}</span>
+              </b>
+              <small className="muted">{dayLabel(pick)} — кто пришёл, кто нет, кого ещё не отметили</small>
+            </div>
+            <div className="seg" style={{ margin: '10px 14px' }}>
+              {([['', `Все ${dayList.length}`], ['yes', `Пришли ${dayCount('yes')}`], ['no', `Не пришли ${dayCount('no')}`], ['wait', `Не отмечено ${dayCount('wait')}`]] as const).map(([k, label]) => (
+                <button key={k} className={dayF === k ? 'on' : ''} onClick={() => setDayF(k)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div>
+              {dayShown.map((l) => (
+                <div key={'day' + l.id} className="rem-row">
+                  <div>
+                    <button className="link" onClick={() => setOpenId(l.id)}>
+                      <b>{l.child_name}</b>
+                    </button>
+                    <small className="muted block">{[l.branch?.name, l.trial_at && fmtDateTime(l.trial_at).slice(-5), l.phone].filter(Boolean).join(' · ')}</small>
+                  </div>
+                  <div className="rem-actions">
+                    {came(l) === 'wait' ? (
+                      <>
+                        <button className="btn sm" onClick={() => setResult(l, 'attended')}>
+                          Пришёл
+                        </button>{' '}
+                        <button className="btn ghost sm" onClick={() => setResult(l, 'no_show')}>
+                          Не пришёл
+                        </button>
+                      </>
+                    ) : (
+                      <span className={'badge ' + (came(l) === 'yes' ? 'ok' : 'bad')}>{CAME_LABEL[l.status]}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </State>
-      {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={reload} />}
+      {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={() => { reload(); dayTrials.reload() }} />}
     </>
   )
 }
