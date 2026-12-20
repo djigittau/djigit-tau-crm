@@ -52,19 +52,32 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
     const usable = (cats as Cat[]).filter((c) => !OWN_PAGES.includes(c.code ?? '') && (!only || only.includes(c.code ?? '')))
     const respId = String((staff as { value: unknown } | null)?.value ?? '')
     const resp = respId ? (must(await sb.from('profiles').select('full_name').eq('id', respId).maybeSingle()) as { full_name: string } | null) : null
-    return { rows: (rows as unknown as Row[]).filter((r) => usable.some((c) => c.id === r.category_id)), cats: usable, branches, respName: resp?.full_name ?? 'Директор' }
+    // «Аренда»: последняя оплата до периода — подсказка у неоплативших филиалов
+    const rentIds = usable.filter((c) => c.code === 'rent').map((c) => c.id)
+    const rentBefore = rentIds.length ? (must(await sb.from('expenses').select('branch_id, amount, spent_on').in('category_id', rentIds).lt('spent_on', d0).order('spent_on', { ascending: false }).limit(500)) as { branch_id: string | null; amount: number; spent_on: string }[]) : []
+    return { rows: (rows as unknown as Row[]).filter((r) => usable.some((c) => c.id === r.category_id)), cats: usable, branches, respName: resp?.full_name ?? 'Директор', rentIds, rentBefore }
   }, [period.from, period.to, only?.join()])
 
   const list = (data?.rows ?? []).filter((r) => (!branchF || r.branch_id === branchF) && (!catF || r.category_id === catF))
   const total = list.reduce((t, r) => t + Number(r.amount), 0)
   const byCat = new Map<string, number>()
   for (const r of list) byCat.set(r.cat?.name ?? '—', (byCat.get(r.cat?.name ?? '—') ?? 0) + Number(r.amount))
+  // Аренда за период по филиалам: кто оплатил и кто нет (только страница «Аренда и коммунальные»)
+  const rentBy = new Map<string, { sum: number; last: string }>()
+  for (const r of data?.rows ?? []) {
+    if (!r.branch_id || !data!.rentIds.includes(r.category_id)) continue
+    const x = rentBy.get(r.branch_id) ?? { sum: 0, last: '' }
+    rentBy.set(r.branch_id, { sum: x.sum + Number(r.amount), last: r.spent_on > x.last ? r.spent_on : x.last })
+  }
+  const rentPaid = (data?.branches ?? []).filter((b) => rentBy.has(b.id)).sort((a, b) => rentBy.get(b.id)!.sum - rentBy.get(a.id)!.sum)
+  const rentUnpaid = data?.rentIds.length ? data.branches.filter((b) => !rentBy.has(b.id)) : []
+  const prevRent = (id: string) => data?.rentBefore.find((r) => r.branch_id === id)
 
-  const open = (r?: Row) =>
+  const open = (r?: Row, preset?: { branch_id: string; category_id: string }) =>
     setDraft(
       r
         ? { ...r, amountStr: String(r.amount), catName: r.cat?.name ?? '' }
-        : { catName: data?.cats.find((c) => c.id === catF)?.name ?? '', spent_on: today(), branch_id: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), category_id: catF || (data?.cats.length === 1 ? data.cats[0].id : ''), method: 'kaspi', amountStr: '' },
+        : { catName: data?.cats.find((c) => c.id === catF)?.name ?? '', spent_on: today(), branch_id: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), category_id: catF || (data?.cats.length === 1 ? data.cats[0].id : ''), method: 'kaspi', amountStr: '', ...preset },
     )
 
   async function save() {
@@ -141,6 +154,69 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
         </select>
       </div>
       <State loading={loading} error={error}>
+        {!!data?.rentIds.length && (
+          <>
+            <div className="kpis">
+              <div className="card kpi">
+                <span>Аренда за период</span>
+                <b>{money([...rentBy.values()].reduce((t, x) => t + x.sum, 0))}</b>
+              </div>
+              <div className="card kpi">
+                <span>Оплатили аренду</span>
+                <b>{rentPaid.length}</b>
+              </div>
+              <div className="card kpi">
+                <span>Не оплачено</span>
+                <b className={rentUnpaid.length ? 'danger-text' : ''}>{rentUnpaid.length}</b>
+              </div>
+            </div>
+            <div className="grid-2">
+              <section className="card flush">
+                <div className="board-head">
+                  <b>
+                    Не оплачено <span className="badge bad">{rentUnpaid.length}</span>
+                  </b>
+                  <small className="muted">Нет расхода «Аренда» за выбранный период</small>
+                </div>
+                {rentUnpaid.length ? (
+                  rentUnpaid.map((b) => {
+                    const prev = prevRent(b.id)
+                    return (
+                      <div key={b.id} className="rem-row">
+                        <div>
+                          <b>{b.name}</b>
+                          <small className="muted block">{prev ? `прошлая: ${money(prev.amount)} · ${fmtDate(prev.spent_on)}` : 'оплат аренды в CRM ещё не было'}</small>
+                        </div>
+                        <div className="rem-actions">
+                          <button className="btn sm" onClick={() => open(undefined, { branch_id: b.id, category_id: data!.rentIds[0] })}>
+                            Внести аренду
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })
+                ) : (
+                  <Empty text="Все филиалы оплатили аренду" icon="check" />
+                )}
+              </section>
+              <section className="card flush">
+                <div className="board-head">
+                  <b>
+                    Оплачено <span className="badge ok">{rentPaid.length}</span>
+                  </b>
+                </div>
+                {rentPaid.map((b) => (
+                  <div key={b.id} className="rem-row">
+                    <b>{b.name}</b>
+                    <span className="num">
+                      {money(rentBy.get(b.id)!.sum)} <small className="muted">{fmtDate(rentBy.get(b.id)!.last)}</small>
+                    </span>
+                  </div>
+                ))}
+              </section>
+            </div>
+          </>
+        )}
         {byCat.size > 1 && (
           <div className="kpis">
             {[...byCat].map(([k, v]) => (
