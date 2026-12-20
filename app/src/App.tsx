@@ -38,6 +38,7 @@ const PAGES: Record<string, () => React.JSX.Element> = {
   '/employees': Employees,
   '/students': Students,
   '/frozen': () => <Students frozen />,
+  '/left': () => <Students left />,
   '/payments': Payments,
   '/groups': Groups,
   '/schedule': Schedule,

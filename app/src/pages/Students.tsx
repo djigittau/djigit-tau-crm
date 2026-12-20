@@ -57,12 +57,12 @@ export function useTrainerEdit() {
   return !!data
 }
 
-export default function Students({ frozen = false }: { frozen?: boolean } = {}) {
+export default function Students({ frozen = false, left = false }: { frozen?: boolean; left?: boolean } = {}) {
   const me = useMe()
   const canEdit = me.role !== 'trainer'
   const pilot = useTrainerEdit()
   const [q, setQ] = useState('')
-  const [f, setF] = useState({ branch: '', group: '', status: frozen ? 'frozen' : 'active' })
+  const [f, setF] = useState({ branch: '', group: '', status: frozen ? 'frozen' : left ? 'left' : 'active' })
   const [editing, setEditing] = useState<Row | 'new' | null>(null)
   const [card, setCard] = useState<Row | null>(null)
   const [selling, setSelling] = useState<Row | null>(null)
@@ -131,7 +131,7 @@ export default function Students({ frozen = false }: { frozen?: boolean } = {}) 
 
   return (
     <>
-      <PageHead title={frozen ? 'Заморозка' : me.role === 'trainer' ? 'Мои ученики' : 'Ученики'} sub={data ? `Найдено: ${list.length}` : undefined}>
+      <PageHead title={frozen ? 'Заморозка' : left ? 'Ушли' : me.role === 'trainer' ? 'Мои ученики' : 'Ученики'} sub={data ? `Найдено: ${list.length}` : undefined}>
         {canEdit && (
           <button className="btn" onClick={() => setEditing('new')}>
             <Icon name="plus" /> Добавить ученика
