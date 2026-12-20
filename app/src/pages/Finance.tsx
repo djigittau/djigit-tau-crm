@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useLoad, must, fetchAll, State, PageHead, Empty, money, DateRange } from '../lib/ui'
-import { loadBranches, thisPeriod, rangeBounds } from '../lib/refs'
+import { loadBranches, thisPeriod, rangeBounds, withStudio } from '../lib/refs'
 
-type Line = { branch_id: string; amount: number }
+type Line = { branch_id: string | null; amount: number }
 
 // Финансы месяца по реальным операциям: поступления − возвраты − расходы − начисленные зарплаты − медстраховка.
 // Зарплата — начисление за месяц, а если его ещё нет — расчёт (RPC salary_expense); медстраховка — по дате оплаты полиса.
@@ -20,10 +20,10 @@ export default function Finance() {
     ])
     return {
       pays: pays as unknown as (Line & { kind: string; purpose: string })[],
-      exps: exps as unknown as (Line & { cat: { name: string } | null })[],
+      exps: withStudio(exps as unknown as (Line & { cat: { name: string } | null })[], branches).rows,
       sal: sal as Line[],
       ins: ins as Line[],
-      branches,
+      branches: withStudio(exps as unknown as Line[], branches).branches,
     }
   }, [period.from, period.to])
 

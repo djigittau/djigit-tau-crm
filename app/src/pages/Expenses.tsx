@@ -7,7 +7,7 @@ import { loadBranches, METHODS, thisPeriod, rangeBounds, today } from '../lib/re
 type Cat = { id: string; code: string | null; name: string; is_system: boolean }
 type Row = {
   id: string
-  branch_id: string
+  branch_id: string | null
   category_id: string
   amount: number
   spent_on: string
@@ -26,6 +26,8 @@ const OWN_PAGES = ['salary', 'insurance', 'bonus']
 export default function Expenses({ only, title = 'Расходы' }: { only?: string[]; title?: string }) {
   const me = useMe()
   const boss = me.role === 'director' || me.role === 'manager' || me.role === 'admin'
+  // Доп. расходы — на всю студию, без филиала (0050); аренда и коммунальные — по филиалам
+  const perBranch = !!only
   const [period, setPeriod] = useState(thisPeriod())
   const [branchF, setBranchF] = useState('')
   const [catF, setCatF] = useState('')
@@ -70,7 +72,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
     setBusy(true) // двойное нажатие не создаёт второй расход
     const ok = await act(async () => {
       const amount = Number(draft.amountStr)
-      if (!draft.branch_id) throw new Error('Выберите филиал')
+      if (perBranch && !draft.branch_id) throw new Error('Выберите филиал')
       if (!(amount > 0)) throw new Error('Сумма должна быть больше нуля')
       // Доп. расходы: статью можно вписать — найдём существующую (без учёта регистра) или создадим новую.
       let category_id = draft.category_id
@@ -82,7 +84,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
       }
       if (!category_id) throw new Error('Выберите статью')
       const row = {
-        branch_id: draft.branch_id,
+        branch_id: perBranch ? draft.branch_id! : draft.branch_id || null, // старые записи сохраняют свой филиал
         category_id,
         amount,
         spent_on: draft.spent_on || today(),
@@ -92,7 +94,8 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
       }
       if (!draft.id) {
         // Такой же расход (филиал, статья, сумма, дата) уже есть — спросить, не повтор ли это.
-        const same = must(await sb.from('expenses').select('id').eq('branch_id', row.branch_id).eq('category_id', row.category_id).eq('amount', row.amount).eq('spent_on', row.spent_on).limit(1)) as { id: string }[]
+        const q = sb.from('expenses').select('id')
+        const same = must(await (row.branch_id ? q.eq('branch_id', row.branch_id) : q.is('branch_id', null)).eq('category_id', row.category_id).eq('amount', row.amount).eq('spent_on', row.spent_on).limit(1)) as { id: string }[]
         if (same.length && !confirm(`Такой расход уже записан: ${money(amount)} за ${fmtDate(row.spent_on)}. Записать ещё раз?`)) throw new Error('Не сохранено — такой расход уже есть')
       }
       must(draft.id ? await sb.from('expenses').update(row).eq('id', draft.id) : await sb.from('expenses').insert(row))
@@ -118,7 +121,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
       </PageHead>
       <div className="toolbar">
         <DateRange value={period} onChange={setPeriod} />
-        {(data?.branches.length ?? 0) > 1 && (
+        {perBranch && (data?.branches.length ?? 0) > 1 && (
           <select value={branchF} onChange={(e) => setBranchF(e.target.value)} aria-label="Филиал">
             <option value="">Все филиалы</option>
             {data!.branches.map((b) => (
@@ -156,7 +159,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
                   <tr>
                     <th>Дата</th>
                     <th>Статья</th>
-                    <th>Филиал</th>
+                    {perBranch && <th>Филиал</th>}
                     <th className="num">Сумма</th>
                     <th>Оплата</th>
                     <th>Ответственный</th>
@@ -171,7 +174,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
                       <td>
                         <b>{r.cat?.name}</b>
                       </td>
-                      <td>{r.branch?.name}</td>
+                      {perBranch && <td>{r.branch?.name}</td>}
                       <td className="num">{money(r.amount)}</td>
                       <td>{r.method ? METHODS[r.method] : '—'}</td>
                       <td>{r.resp?.full_name ?? '—'}</td>
@@ -237,16 +240,18 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
                 </>
               )}
             </Field>
-            <Field label="Филиал *">
-              <select value={draft.branch_id ?? ''} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value })}>
-                <option value="">—</option>
-                {data?.branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            {perBranch && (
+              <Field label="Филиал *">
+                <select value={draft.branch_id ?? ''} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value })}>
+                  <option value="">—</option>
+                  {data?.branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             <Field label="Сумма, ₸ *">
               <input type="number" min={1} autoFocus value={draft.amountStr ?? ''} onChange={(e) => setDraft({ ...draft, amountStr: e.target.value })} />
             </Field>

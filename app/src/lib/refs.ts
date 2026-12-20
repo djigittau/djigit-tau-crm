@@ -6,6 +6,12 @@ export type Ref = { id: string; name: string }
 export type GroupRef = Ref & { branch_id: string; capacity: number | null }
 export type Trainer = { id: string; name: string; branches: string[] }
 
+// Доп. расходы без филиала (на всю студию, миграция 0050) — в отчётах по филиалам строкой «Вся студия».
+export const STUDIO = 'studio'
+export function withStudio<T extends { branch_id: string | null }>(rows: T[], branches: Ref[]) {
+  const out = rows.map((r) => (r.branch_id ? r : { ...r, branch_id: STUDIO })) as (T & { branch_id: string })[]
+  return { rows: out, branches: out.some((r) => r.branch_id === STUDIO) ? [...branches, { id: STUDIO, name: 'Вся студия' }] : branches }
+}
 export async function loadBranches(): Promise<Ref[]> {
   return must(await sb.from('branches').select('id, name').eq('is_active', true).order('name')) as Ref[]
 }

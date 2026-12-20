@@ -1,6 +1,6 @@
 import { sb } from '../lib/supabase'
 import { useLoad, must, fetchAll, Empty, money, fmtDate } from '../lib/ui'
-import { METHODS, monthBounds, loadBranches } from '../lib/refs'
+import { METHODS, monthBounds, loadBranches, withStudio } from '../lib/refs'
 
 // Деньги: выручка, расходы, прибыль за месяц; при выборе второго месяца — сравнение с ним.
 export type Pay = { amount: number; kind: string; paid_at: string; branch_id: string; method: string }
@@ -30,7 +30,8 @@ export async function loadMoney(m0: string, m1: string): Promise<MoneyData> {
     sb.from('employee_insurance').select('amount, paid_on, branch_id, profile:profiles!employee_insurance_profile_id_fkey(full_name)').gte('paid_on', from.d0).lt('paid_on', to.d1).then(must),
     loadBranches(),
   ])
-  return { pays, exps, sal, ins, branches } as unknown as MoneyData
+  const st = withStudio(exps as Exp[], branches)
+  return { pays, exps: st.rows, sal, ins, branches: st.branches } as unknown as MoneyData
 }
 
 // Суммы месяца: выручка и расходы по статьям, по филиалу или по всем.
