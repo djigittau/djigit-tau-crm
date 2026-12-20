@@ -133,7 +133,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
         </button>
       </PageHead>
       <div className="toolbar">
-        <DateRange value={period} onChange={setPeriod} />
+        <DateRange value={period} onChange={setPeriod} hide={only ? ['7 дней', 'Прошлый месяц'] : []} />
         {perBranch && (data?.branches.length ?? 0) > 1 && (
           <select value={branchF} onChange={(e) => setBranchF(e.target.value)} aria-label="Филиал">
             <option value="">Все филиалы</option>

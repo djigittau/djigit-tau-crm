@@ -135,7 +135,7 @@ export function PageHead({ title, sub, children }: { title: string; sub?: ReactN
 }
 
 /** Период: быстрые кнопки «Сегодня / 7 дней / Месяц / Прошлый» и свои даты «с — по» по кнопке «Даты». */
-export function DateRange({ value, onChange }: { value: { from: string; to: string }; onChange: (v: { from: string; to: string }) => void }) {
+export function DateRange({ value, onChange, hide = [] }: { value: { from: string; to: string }; onChange: (v: { from: string; to: string }) => void; hide?: string[] }) {
   const day = (ms: number) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: TZ })
   const today = day(Date.now())
   const m0 = today.slice(0, 8) + '01'
@@ -151,7 +151,7 @@ export function DateRange({ value, onChange }: { value: { from: string; to: stri
   const showDates = custom || !hit
   return (
     <span className="month-nav period">
-      {presets.map(([label, p]) => (
+      {presets.filter(([label]) => !hide.includes(label)).map(([label, p]) => (
         <button key={label} type="button" className={'btn sm' + (hit?.[0] === label && !custom ? '' : ' ghost')} aria-pressed={hit?.[0] === label && !custom} onClick={() => { setCustom(false); onChange(p) }}>
           {label}
         </button>
