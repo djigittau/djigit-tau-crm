@@ -21,6 +21,8 @@ type Row = {
 }
 // Эти статьи ведутся на своих страницах (зарплаты, медстраховка, бонусы) — в расходах их нет.
 const OWN_PAGES = ['salary', 'insurance', 'bonus']
+// фильтр «Все филиалы (общие)» — расходы без филиала (на всю студию, 0050)
+const ALL = 'all'
 
 // only — коды статей для страницы «Аренда и коммунальные»; без него — все прочие расходы.
 export default function Expenses({ only, title = 'Расходы' }: { only?: string[]; title?: string }) {
@@ -58,7 +60,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
     return { rows: (rows as unknown as Row[]).filter((r) => usable.some((c) => c.id === r.category_id)), cats: usable, branches, respName: resp?.full_name ?? 'Директор', rentIds, rentBefore }
   }, [period.from, period.to, only?.join()])
 
-  const list = (data?.rows ?? []).filter((r) => (!branchF || r.branch_id === branchF) && (!catF || r.category_id === catF))
+  const list = (data?.rows ?? []).filter((r) => (!branchF || r.branch_id === (branchF === ALL ? null : branchF)) && (!catF || r.category_id === catF))
   const total = list.reduce((t, r) => t + Number(r.amount), 0)
   const byCat = new Map<string, number>()
   for (const r of list) byCat.set(r.cat?.name ?? '—', (byCat.get(r.cat?.name ?? '—') ?? 0) + Number(r.amount))
@@ -77,7 +79,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
     setDraft(
       r
         ? { ...r, amountStr: String(r.amount), catName: r.cat?.name ?? '' }
-        : { catName: data?.cats.find((c) => c.id === catF)?.name ?? '', spent_on: today(), branch_id: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), category_id: catF || (data?.cats.length === 1 ? data.cats[0].id : ''), method: 'kaspi', amountStr: '', ...preset },
+        : { catName: data?.cats.find((c) => c.id === catF)?.name ?? '', spent_on: today(), branch_id: (branchF !== ALL && branchF) || (data?.branches.length === 1 ? data.branches[0].id : ''), category_id: catF || (data?.cats.length === 1 ? data.cats[0].id : ''), method: 'kaspi', amountStr: '', ...preset },
     )
 
   async function save() {
@@ -97,7 +99,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
       }
       if (!category_id) throw new Error('Выберите статью')
       const row = {
-        branch_id: perBranch ? draft.branch_id! : draft.branch_id || null, // старые записи сохраняют свой филиал
+        branch_id: perBranch ? draft.branch_id! : draft.branch_id || null, // доп. расходы: пусто = «Все филиалы»
         category_id,
         amount,
         spent_on: draft.spent_on || today(),
@@ -134,9 +136,10 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
       </PageHead>
       <div className="toolbar">
         <DateRange value={period} onChange={setPeriod} hide={only ? ['7 дней', 'Прошлый месяц'] : []} />
-        {perBranch && (data?.branches.length ?? 0) > 1 && (
+        {(data?.branches.length ?? 0) > 1 && (
           <select value={branchF} onChange={(e) => setBranchF(e.target.value)} aria-label="Филиал">
-            <option value="">Все филиалы</option>
+            <option value="">{perBranch ? 'Все филиалы' : 'Все'}</option>
+            {!perBranch && <option value={ALL}>Все филиалы (общие)</option>}
             {data!.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -235,7 +238,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
                   <tr>
                     <th>Дата</th>
                     <th>Статья</th>
-                    {perBranch && <th>Филиал</th>}
+                    <th>Филиал</th>
                     <th className="num">Сумма</th>
                     <th>Оплата</th>
                     <th>Ответственный</th>
@@ -250,7 +253,7 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
                       <td>
                         <b>{r.cat?.name}</b>
                       </td>
-                      {perBranch && <td>{r.branch?.name}</td>}
+                      <td>{r.branch?.name ?? 'Все филиалы'}</td>
                       <td className="num">{money(r.amount)}</td>
                       <td>{r.method ? METHODS[r.method] : '—'}</td>
                       <td>{r.resp?.full_name ?? '—'}</td>
@@ -316,18 +319,16 @@ export default function Expenses({ only, title = 'Расходы' }: { only?: st
                 </>
               )}
             </Field>
-            {perBranch && (
-              <Field label="Филиал *">
-                <select value={draft.branch_id ?? ''} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value })}>
-                  <option value="">—</option>
-                  {data?.branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
+            <Field label={perBranch ? 'Филиал *' : 'Филиал'}>
+              <select value={draft.branch_id ?? ''} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value })}>
+                <option value="">{perBranch ? '—' : 'Все филиалы'}</option>
+                {data?.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Field label="Сумма, ₸ *">
               <input type="number" min={1} autoFocus value={draft.amountStr ?? ''} onChange={(e) => setDraft({ ...draft, amountStr: e.target.value })} />
             </Field>
