@@ -10,43 +10,43 @@ import ImportExcel from './pages/ImportExcel'
 export type MenuItem = { to: string; label: string; icon: IconName; roles: Role[]; group: string }
 const ALL: Role[] = ['director', 'manager', 'admin', 'sales', 'trainer']
 const OFFICE: Role[] = ['director', 'manager', 'admin']
+// 22.12 «Горный орёл»: слева только отделы, страницы отдела — вкладками сверху. Порядок внутри отдела = порядок вкладок.
 export const MENU: MenuItem[] = [
-  { to: '/', label: 'Главная', icon: 'home', roles: ['director', 'manager', 'admin'], group: '' },
+  { to: '/', label: 'Главная', icon: 'home', roles: OFFICE, group: '' },
   { to: '/profile', label: 'Профиль', icon: 'user', roles: ALL, group: 'me' },
-  { to: '/shift', label: 'Смена', icon: 'clock', roles: ['manager', 'admin', 'sales', 'trainer'], group: 'me' },
-  { to: '/trials', label: 'Пробники', icon: 'funnel', roles: ['sales'], group: '' },
-  { to: '/reminders', label: 'Напоминания', icon: 'bell', roles: ['sales'], group: '' },
-  { to: '/trials', label: 'Пробники', icon: 'funnel', roles: OFFICE, group: 'Клиенты' },
-  { to: '/reminders', label: 'Напоминания', icon: 'bell', roles: OFFICE, group: 'Клиенты' },
-  { to: '/my-trials', label: 'Пробники', icon: 'funnel', roles: ['trainer'], group: 'Клиенты' },
-  { to: '/students', label: 'Ученики', icon: 'users', roles: [...OFFICE, 'trainer'], group: 'Клиенты' },
-  { to: '/frozen', label: 'Заморозка', icon: 'users', roles: OFFICE, group: 'Клиенты' },
-  { to: '/left', label: 'Ушли', icon: 'users', roles: OFFICE, group: 'Клиенты' },
-  { to: '/attendance', label: 'Посещаемость', icon: 'check', roles: [...OFFICE, 'trainer'], group: 'Занятия' },
-  { to: '/groups', label: 'Группы', icon: 'layers', roles: [...OFFICE, 'trainer'], group: 'Занятия' },
-  { to: '/schedule', label: 'Расписание', icon: 'calendar', roles: [...OFFICE, 'trainer'], group: 'Занятия' },
-  { to: '/shifts', label: 'Смены сотрудников', icon: 'clock', roles: OFFICE, group: 'Занятия' },
-  { to: '/payments', label: 'Оплаты', icon: 'check', roles: OFFICE, group: 'Деньги' },
+  { to: '/shift', label: 'Смена', icon: 'clock', roles: ['manager', 'admin'], group: 'me' },
+  { to: '/reminders', label: 'Напоминания', icon: 'bell', roles: [...OFFICE, 'sales'], group: 'Продажи' },
+  { to: '/trials', label: 'Пробники', icon: 'funnel', roles: [...OFFICE, 'sales'], group: 'Продажи' },
+  { to: '/payments', label: 'Оплаты', icon: 'check', roles: OFFICE, group: 'Продажи' },
+  { to: '/left', label: 'Ушли', icon: 'users', roles: OFFICE, group: 'Продажи' },
+  { to: '/attendance', label: 'Посещаемость', icon: 'check', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
+  { to: '/students', label: 'Ученики', icon: 'users', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
+  { to: '/frozen', label: 'Заморозка', icon: 'users', roles: OFFICE, group: 'Учебный отдел' },
+  { to: '/groups', label: 'Группы', icon: 'layers', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
+  { to: '/schedule', label: 'Расписание', icon: 'calendar', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
+  { to: '/my-trials', label: 'Пробники', icon: 'funnel', roles: ['trainer'], group: 'Учебный отдел' },
   // Выручка, расходы и прибыль (итоги) — только директор.
-  { to: '/finance', label: 'Финансы', icon: 'layers', roles: ['director'], group: 'Деньги' },
-  { to: '/analytics', label: 'Аналитика и LTV', icon: 'funnel', roles: ['director'], group: 'Деньги' },
+  { to: '/finance', label: 'Финансы', icon: 'layers', roles: ['director'], group: 'Финансы' },
+  { to: '/analytics', label: 'Аналитика и LTV', icon: 'funnel', roles: ['director'], group: 'Финансы' },
   // Зарплаты, аренда, расходы, медстраховка — только директор (14.12); управляющему и админу — оплаты и штрафы.
-  { to: '/salaries', label: 'Зарплаты', icon: 'user', roles: ['director'], group: 'Деньги' },
-  { to: '/rent', label: 'Аренда и коммунальные', icon: 'building', roles: ['director'], group: 'Деньги' },
-  { to: '/expenses', label: 'Доп. расходы', icon: 'layers', roles: ['director'], group: 'Деньги' },
-  { to: '/insurance', label: 'Медстраховка', icon: 'plus', roles: ['director'], group: 'Деньги' },
-  { to: '/fines', label: 'Штрафы', icon: 'x', roles: OFFICE, group: 'Деньги' },
+  { to: '/salaries', label: 'Зарплаты', icon: 'user', roles: ['director'], group: 'Финансы' },
+  { to: '/rent', label: 'Аренда и коммунальные', icon: 'building', roles: ['director'], group: 'Финансы' },
+  { to: '/expenses', label: 'Доп. расходы', icon: 'layers', roles: ['director'], group: 'Финансы' },
+  { to: '/insurance', label: 'Медстраховка', icon: 'plus', roles: ['director'], group: 'Финансы' },
+  { to: '/fines', label: 'Штрафы', icon: 'x', roles: OFFICE, group: 'Финансы' },
   // Сверка оплат с выпиской Kaspi — раз в месяц, только директор (17.12). Ничего не пишет в базу.
-  { to: '/kaspi', label: 'Сверка с Kaspi', icon: 'check', roles: ['director'], group: 'Деньги' },
-  { to: '/employees', label: 'Сотрудники', icon: 'user', roles: ['director', 'manager', 'admin'], group: 'Команда' },
-  { to: '/branches', label: 'Филиалы', icon: 'building', roles: OFFICE, group: 'Команда' },
-  { to: '/audit', label: 'Журнал действий', icon: 'lock', roles: ['director', 'manager', 'admin'], group: 'Команда' },
-  { to: '/amocrm', label: 'Интеграция amoCRM', icon: 'key', roles: ['director'], group: 'Команда' },
+  { to: '/kaspi', label: 'Сверка с Kaspi', icon: 'check', roles: ['director'], group: 'Финансы' },
+  { to: '/employees', label: 'Сотрудники', icon: 'user', roles: OFFICE, group: 'Персонал' },
+  { to: '/shifts', label: 'Смены сотрудников', icon: 'clock', roles: OFFICE, group: 'Персонал' },
+  { to: '/branches', label: 'Филиалы', icon: 'building', roles: OFFICE, group: 'Персонал' },
+  { to: '/audit', label: 'Журнал действий', icon: 'lock', roles: OFFICE, group: 'Персонал' },
+  { to: '/amocrm', label: 'Интеграция amoCRM', icon: 'key', roles: ['director'], group: 'Персонал' },
+  // Продажи и тренер отмечают смену каждый день — отдельной кнопкой слева, а не в меню профиля.
+  { to: '/shift', label: 'Смена', icon: 'clock', roles: ['sales', 'trainer'], group: '' },
 ]
-// Слева — разделы, внутри раздела — вкладки. Короткие подписи вкладок.
-const SECTION_ICON: Record<string, IconName> = { Клиенты: 'users', Занятия: 'calendar', Деньги: 'layers', Команда: 'building' }
+// Слева — отделы, внутри отдела — вкладки. Короткие подписи вкладок.
+const SECTION_ICON: Record<string, IconName> = { Продажи: 'funnel', 'Учебный отдел': 'users', Финансы: 'layers', Персонал: 'building' }
 const SHORT: Record<string, string> = { 'Аналитика и LTV': 'Аналитика', 'Аренда и коммунальные': 'Аренда', 'Смены сотрудников': 'Смены', 'Журнал действий': 'Журнал', 'Интеграция amoCRM': 'amoCRM', Медстраховка: 'Страховка', 'Доп. расходы': 'Расходы', 'Сверка с Kaspi': 'Kaspi' }
-const BOTTOM: Partial<Record<Role, string[]>> = { trainer: ['/attendance', '/students', '/groups', '/schedule'], sales: ['/reminders', '/trials', '/shift'] }
 // Первая страница — своя работа: офис — «Главная», продажи — кому написать, тренер — отметить занятия.
 export const homeOf = (r: Role) => (r === 'sales' ? '/reminders' : r === 'trainer' ? '/attendance' : '/')
 export const LONG_SHIFT_H = 12 // смена дольше — скорее всего забыли закрыть
@@ -95,7 +95,8 @@ export default function Layout() {
   const [importing, setImporting] = useState(false)
   useEffect(() => setMeOpen(false), [loc.pathname])
   const items = MENU.filter((m) => m.roles.includes(me.role))
-  const cur = items.find((m) => (m.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(m.to)))
+  // Точное совпадение или вложенный путь: иначе «/shifts» считался «/shift».
+  const cur = items.find((m) => (m.to === '/' ? loc.pathname === '/' : loc.pathname === m.to || loc.pathname.startsWith(m.to + '/')))
   // Пункты слева: страница без раздела — сама по себе, раздел — одной строкой (ведёт на первую вкладку). «me» — в меню под аватаркой.
   const side: { key: string; to: string; label: string; icon: IconName; list: MenuItem[] }[] = []
   for (const m of items) {
@@ -107,26 +108,14 @@ export default function Layout() {
       else side.push({ key: m.group, to: m.to, label: m.group, icon: SECTION_ICON[m.group] ?? m.icon, list: [m] })
     }
   }
-  // Тренер и отдел продаж — прежнее меню: все пункты слева (Профиль и Смена тоже), без вкладок.
-  const classic = me.role === 'trainer' || me.role === 'sales'
-  const groups: [string, MenuItem[]][] = []
-  for (const m of classic ? items : []) {
-    const g = m.group === 'me' ? '' : m.group
-    const last = groups[groups.length - 1]
-    if (last?.[0] === g) last[1].push(m)
-    else groups.push([g, [m]])
-  }
-  const section = classic ? undefined : side.find((s) => s.list.includes(cur!))
-  const tabs = section && section.list.length > 1 ? section.list : null
+  // У всех ролей одинаково: отдел слева, его страницы — вкладками. У продаж и тренера слева 2 кнопки: свой отдел и «Смена».
+  const section = side.find((s) => s.list.includes(cur!))
+  // Вкладки у каждого отдела, даже из одной страницы — видно, где ты (у управляющего в «Финансах» только «Штрафы»).
+  const tabs = section && section.key !== section.to ? section.list : null
   const title = section && section.key !== cur?.to ? section.label : cur?.label ?? ''
   const meItems = items.filter((m) => m.group === 'me')
-  // Нижняя панель телефона: офис — первые 4 раздела; тренер и продажи — их главные страницы.
-  const bottom: { to: string; label: string; icon: IconName; n: number; on: boolean }[] = classic
-    ? (BOTTOM[me.role] ?? [])
-        .map((to) => items.find((m) => m.to === to))
-        .filter((m): m is MenuItem => !!m)
-        .map((m) => ({ to: m.to, label: SHORT[m.label] ?? m.label, icon: m.icon, n: cnt[m.to] ?? 0, on: m === cur }))
-    : side.slice(0, 4).map((s) => ({ to: s.to, label: s.label, icon: s.icon, n: s.list.reduce((t, m) => t + (cnt[m.to] ?? 0), 0), on: s === section }))
+  // Нижняя панель телефона: первые 4 отдела роли.
+  const bottom = side.slice(0, 4).map((s) => ({ to: s.to, label: s.label === 'Учебный отдел' ? 'Учебный' : s.label, icon: s.icon, n: s.list.reduce((t, m) => t + (cnt[m.to] ?? 0), 0), on: s === section }))
 
   return (
     <div className={'shell' + (mini ? ' mini' : '') + (open ? ' open' : '')}>
@@ -137,22 +126,6 @@ export default function Layout() {
             DJIGIT TAU<span>студия кавказского танца</span>
           </b>
         </div>
-        {classic ? (
-          <nav>
-            {groups.map(([g, list]) => (
-              <div key={g || '-'} className="nav-group">
-                {g && <div className="nav-head">{g}</div>}
-                {list.map((m) => (
-                  <NavLink key={m.to} to={m.to} end={m.to === '/'} title={m.label} onClick={() => setOpen(false)}>
-                    <Icon name={m.icon} />
-                    <span>{m.label}</span>
-                    {cnt[m.to] ? <b className="nav-cnt">{cnt[m.to]}</b> : null}
-                  </NavLink>
-                ))}
-              </div>
-            ))}
-          </nav>
-        ) : (
         <nav className="nav5">
           {side.map((s) => {
             const n = s.list.reduce((t, m) => t + (cnt[m.to] ?? 0), 0)
@@ -165,7 +138,11 @@ export default function Layout() {
             )
           })}
         </nav>
-        )}
+        <svg className="ridge" viewBox="0 0 400 90" preserveAspectRatio="none" aria-hidden="true">
+          <path className="r1" d="M0 90 L0 62 L38 40 L62 52 L104 14 L132 38 L160 28 L196 58 L232 22 L262 44 L300 6 L338 46 L372 34 L400 52 L400 90Z" />
+          <path className="r2" d="M0 90 L0 74 L46 58 L88 70 L140 46 L190 72 L240 52 L292 70 L344 56 L400 68 L400 90Z" />
+          <path className="snow" d="M300 6 L314 20 L306 18 L298 26 L290 18 L284 20Z M104 14 L116 26 L108 24 L102 30 L96 24 L92 26Z" />
+        </svg>
         <div className="side-foot">
           <button
             className="nav-btn collapse"

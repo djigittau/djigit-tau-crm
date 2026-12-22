@@ -603,3 +603,45 @@ tr.sub > td:first-child { padding-left: 28px; }
 /* уведомления не перехватывают нажатия — кроме крестика */
 .toasts { pointer-events: none; }
 .toast-x { pointer-events: auto; }
+
+/* ===== «Горный орёл» (22.12): ночные горы и золото. DJIGIT TAU — «джигит» и «гора». Шрифты Manrope + Unbounded. ===== */
+:root {
+  --bg: #0e1013; --panel: #15181d; --panel-2: #1a1e24; --line: #262b31; --line-soft: #1d2127;
+  --text: #ece6d8; --muted: #8f949b; --gold: #d1a447; --gold-hi: #e6c271; --gold-lo: #9c7a33;
+  --ok: #6cc29a; --bad: #e8846f; --warn: #e6b65a;
+  --btn-bg: #d1a447; --btn-text: #14110a;
+  --side-bg: #111418; --top-bg: rgba(14,16,19,.9); --toast-bg: #1a1e24;
+  --card-bg: #15181d; --card-line: #262b31; --nav-on: rgba(209,164,71,.12); --nav-on-line: transparent;
+  --r1: #1b2027; --r2: #161a20; --snow: #e9e4d8;
+  --head-font: 'Unbounded', 'Manrope', sans-serif;
+}
+:root[data-theme=light] {
+  --bg: #f6f3ec; --panel: #fff; --panel-2: #f6f2e9; --line: #e4ddcf; --line-soft: #eee8dc;
+  --text: #1b1e22; --muted: #6b6f76; --gold: #9c7623; --gold-hi: #80601a; --gold-lo: #c9a44c;
+  --btn-bg: #9c7623; --btn-text: #fff; --side-bg: #fbf9f4;
+  --card-bg: #fff; --card-line: #e4ddcf; --nav-on: rgba(209,164,71,.18);
+  --r1: #e8e1d2; --r2: #ddd4c1; --snow: #fff;
+}
+body { font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; }
+.page-head h1, .top h2, .kpi b, .brand b { font-family: var(--head-font); font-weight: 600; letter-spacing: -.01em; }
+.top h2 { font-size: 16px; }
+.page-head h1 { font-size: 22px; }
+.kpi b { font-size: 24px; }
+.brand b { font-size: 14px; letter-spacing: .12em; color: var(--text); }
+.btn:not(.ghost):not(.danger) { background: var(--btn-bg); color: var(--btn-text); }
+.btn:not(.ghost):not(.danger):hover:not(:disabled) { filter: brightness(1.08); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.card, .kpi { border-radius: 14px; }
+.side { overflow: hidden; }
+.side nav a.active { background: linear-gradient(90deg, var(--nav-on), transparent); border-color: transparent; box-shadow: inset 3px 0 0 var(--gold); color: var(--gold-hi); }
+.nav5 a { height: 48px; font-weight: 600; border-radius: 0 10px 10px 0; }
+.nav-cnt { background: var(--gold); color: var(--btn-text); }
+.side .ridge { display: block; width: 100%; height: 80px; flex: none; margin-top: -40px; pointer-events: none; }
+.ridge .r1 { fill: var(--r1); } .ridge .r2 { fill: var(--r2); } .ridge .snow { fill: var(--snow); opacity: .55; }
+.side-foot { border-top: 0; background: var(--r2); }
+.shell.mini .side .ridge { display: none; }
+.shell.mini .side-foot { background: none; }
+@media (min-width: 701px) and (max-width: 1100px) { .side .ridge { display: none; } .side-foot { background: none; } }
+.tabs5 a { font-weight: 600; }
+:root[data-theme=light] .brand img, :root[data-theme=light] .auth-card .logo { filter: none; }
+.page-head .actions { flex-wrap: wrap; max-width: 100%; }
