@@ -250,7 +250,13 @@ tr.clickable { cursor: pointer; }
 .check.inline { display: inline-flex; gap: 6px; }
 .alert:not(.bad) { background: rgba(201,164,76,.06); border-color: rgba(201,164,76,.3); color: var(--gold-hi); }
 .modal .row + h3, .modal .form-grid + h3 { margin-top: 20px; }
-@media (max-width: 900px) { .funnel { grid-template-columns: 1fr; } }
+/* 22.12: телефон и iPad — колонки доски в ряд, листаются пальцем вбок; внутри колонки — прокрутка вниз */
+@media (max-width: 900px) {
+  .funnel { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 84%; align-items: start; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
+  .fcol { scroll-snap-align: start; max-height: 64vh; overflow-y: auto; }
+  .fcol h4 { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+}
+@media (min-width: 701px) and (max-width: 900px) { .funnel { grid-auto-columns: 46%; } }
 
 /* ---------- модальное окно и уведомления ---------- */
 .overlay { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); display: grid; place-items: center; padding: 20px; }
