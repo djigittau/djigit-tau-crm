@@ -161,7 +161,7 @@ export default function Helper() {
   const [picking, setPicking] = useState(false)
   const [find, setFind] = useState('')
   const qs = QS.filter((q) => q.roles.includes(me.role))
-  const staff = useLoad(async () => (open ? ((must(await sb.from('profiles').select('id, full_name, role, photo_url').eq('status', 'active').order('full_name')) as Person[]).filter((p) => p.id !== me.id)) : []), [open])
+  const staff = useLoad(async () => (open ? (must(await sb.rpc('task_assignees')) as Person[]) : []), [open]) // 0053
   const slash = !to && (picking || text.startsWith('/'))
   const found = useMemo(() => {
     const s = (picking ? find : text.slice(1)).trim().toLowerCase()
