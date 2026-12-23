@@ -267,7 +267,7 @@ export default function Reminders() {
               {nextK === 'task' ? tasks(next)[0]?.text ?? next.child_name : next.child_name}
             </button>
             <small className="muted">
-              {[next.child_name !== (tasks(next)[0]?.text ?? next.child_name) && next.child_name, next.parent_name, next.phone, next.branch?.name, next.trial_at && 'пробное ' + fmtDateTime(next.trial_at)].filter(Boolean).join(' · ')}
+              {[next.child_name !== (tasks(next)[0]?.text ?? next.child_name) && next.child_name, sales ? null : next.parent_name, sales ? null : next.phone, next.branch?.name, next.trial_at && 'пробное ' + fmtDateTime(next.trial_at)].filter(Boolean).join(' · ')}
             </small>
             {actions(nextK, next, true)}
           </section>

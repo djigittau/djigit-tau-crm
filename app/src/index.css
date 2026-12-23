@@ -700,3 +700,10 @@ body { font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
 .day-row { display: grid; grid-template-columns: 56px 1fr auto; align-items: center; gap: 10px; }
 .day-time { font: 600 16px var(--head-font); }
 .next-card .btn .i { margin-right: 4px; }
+.next-title { text-decoration: none; }
+@media (max-width: 700px) {
+  .role-sales .top .gsearch { display: none; }
+  .day-row { grid-template-columns: 56px minmax(0, 1fr); }
+  .day-row .rem-actions { grid-column: 2; }
+  .role-sales .content { padding-bottom: 110px; }
+}
