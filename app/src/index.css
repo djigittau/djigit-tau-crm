@@ -680,8 +680,7 @@ body { font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
 @media (max-width: 700px) {
   .top-logo { flex-direction: column; gap: 2px; }
   .top-logo img { height: 22px; }
-  .top-logo b { font: 600 13px var(--head-font); letter-spacing: .18em; background: linear-gradient(180deg, #f1dfae, #c99a3c); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  :root[data-theme=light] .top-logo b { background: linear-gradient(180deg, #9c7623, #6e5214); -webkit-background-clip: text; background-clip: text; }
+  .top-logo b { font: 600 13px var(--head-font); letter-spacing: .18em; color: var(--gold-hi); }
   :root[data-theme=light] .top-logo img { filter: none; }
   .gz i { width: 9px; height: 24px; }
   .mv-quick .btn, .mv-cal button { min-height: 46px; }
