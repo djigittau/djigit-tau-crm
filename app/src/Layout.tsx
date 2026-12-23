@@ -17,7 +17,8 @@ export const MENU: MenuItem[] = [
   { to: '/shift', label: 'Смена', icon: 'clock', roles: ['manager', 'admin'], group: 'me' },
   { to: '/reminders', label: 'Напоминания', icon: 'bell', roles: [...OFFICE, 'sales'], group: 'Продажи' },
   { to: '/trials', label: 'Пробники', icon: 'funnel', roles: [...OFFICE, 'sales'], group: 'Продажи' },
-  { to: '/payments', label: 'Оплаты', icon: 'check', roles: OFFICE, group: 'Продажи' },
+  // 23.12: деньги студии — только директор. Управляющий и админ принимают оплату в карточке ученика.
+  { to: '/payments', label: 'Оплаты', icon: 'check', roles: ['director'], group: 'Продажи' },
   { to: '/left', label: 'Ушли', icon: 'users', roles: OFFICE, group: 'Продажи' },
   { to: '/attendance', label: 'Посещаемость', icon: 'check', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
   { to: '/students', label: 'Ученики', icon: 'users', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
@@ -33,11 +34,13 @@ export const MENU: MenuItem[] = [
   { to: '/rent', label: 'Аренда и коммунальные', icon: 'building', roles: ['director'], group: 'Финансы' },
   { to: '/expenses', label: 'Доп. расходы', icon: 'layers', roles: ['director'], group: 'Финансы' },
   { to: '/insurance', label: 'Медстраховка', icon: 'plus', roles: ['director'], group: 'Финансы' },
-  { to: '/fines', label: 'Штрафы', icon: 'x', roles: OFFICE, group: 'Финансы' },
+  { to: '/fines', label: 'Штрафы', icon: 'x', roles: ['director'], group: 'Финансы' },
   // Сверка оплат с выпиской Kaspi — раз в месяц, только директор (17.12). Ничего не пишет в базу.
   { to: '/kaspi', label: 'Сверка с Kaspi', icon: 'check', roles: ['director'], group: 'Финансы' },
   { to: '/employees', label: 'Сотрудники', icon: 'user', roles: OFFICE, group: 'Персонал' },
   { to: '/shifts', label: 'Смены сотрудников', icon: 'clock', roles: OFFICE, group: 'Персонал' },
+  // Управляющий и админ выписывают штрафы — у них это в «Персонале», раздела «Финансы» у них нет.
+  { to: '/fines', label: 'Штрафы', icon: 'x', roles: ['manager', 'admin'], group: 'Персонал' },
   { to: '/branches', label: 'Филиалы', icon: 'building', roles: OFFICE, group: 'Персонал' },
   { to: '/audit', label: 'Журнал действий', icon: 'lock', roles: OFFICE, group: 'Персонал' },
   { to: '/amocrm', label: 'Интеграция amoCRM', icon: 'key', roles: ['director'], group: 'Персонал' },

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { sb, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useLoad, must, State, PageHead, Empty, Modal, fmtDateTime } from '../lib/ui'
 import { loadBranches, today } from '../lib/refs'
+import { useMe } from '../lib/auth'
 
 // Журнал действий (audit_logs). Директор — всё; управляющий — записи своих филиалов (RLS). Изменить журнал не может никто.
 type Log = { id: number; at: string; actor_id: string | null; actor_role: Role | null; action: string; entity: string; entity_id: string | null; branch_id: string | null; old_data: Record<string, unknown> | null; new_data: Record<string, unknown> | null; ip: string | null }
@@ -17,6 +18,10 @@ const ACTION: Record<string, string> = {
   create_account: 'Создан аккаунт', block_account: 'Аккаунт заблокирован', unblock_account: 'Аккаунт разблокирован', deactivate_account: 'Аккаунт деактивирован', reset_password: 'Сброс пароля', change_login: 'Изменён логин',
 }
 const BAD = new Set(['delete', 'block_account', 'deactivate_account'])
+// 23.12: деньги студии видит только директор — управляющему и админу не показываем зарплаты, бонусы, расходы, страховку и суммы в записях.
+// shortcut: скрыто только в интерфейсе, права в базе (RLS) не менялись — по просьбе заказчика «только интерфейс».
+const MONEY_ENT = new Set(['salary_accruals', 'salary_payments', 'bonuses', 'expenses', 'expense_categories', 'employee_insurance'])
+const MONEY_KEY = /amount|price|discount|salary|total|percent|paid|prepaid|cost|sum|rate/i
 const SKIP = new Set(['updated_at', 'created_at'])
 const PAGE = 100
 const show = (v: unknown) => (v == null || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v))
@@ -24,6 +29,7 @@ const show = (v: unknown) => (v == null || v === '' ? '—' : typeof v === 'obje
 const dayStart = (d: string, plus = 0) => new Date(new Date(`${d}T00:00:00+05:00`).getTime() + plus * 86400000).toISOString()
 
 export default function Audit() {
+  const boss = useMe().role === 'director'
   const [f, setF] = useState({ from: new Date(Date.parse(today()) - 7 * 86400000).toISOString().slice(0, 10), to: today(), entity: '', action: '', branch: '', actor: '' })
   const [limit, setLimit] = useState(PAGE)
   const [open, setOpen] = useState<Log | null>(null)
@@ -46,7 +52,7 @@ export default function Audit() {
   }
   const who = (r: Log) => (r.actor_id ? data?.people.find((p) => p.id === r.actor_id)?.full_name ?? 'Сотрудник' : 'Система')
   const branch = (id: string | null) => (id ? data?.branches.find((b) => b.id === id)?.name ?? '—' : '—')
-  const rows = data?.rows.slice(0, limit) ?? []
+  const rows = (data?.rows.slice(0, limit) ?? []).filter((r) => boss || !MONEY_ENT.has(r.entity))
   // Подпись записи — имя или название из данных.
   const label = (r: Log) => {
     const d = r.new_data ?? r.old_data ?? {}
@@ -54,7 +60,7 @@ export default function Audit() {
   }
   const diff = (r: Log) =>
     [...new Set([...Object.keys(r.old_data ?? {}), ...Object.keys(r.new_data ?? {})])]
-      .filter((k) => !SKIP.has(k) && (r.action !== 'update' || JSON.stringify(r.old_data?.[k]) !== JSON.stringify(r.new_data?.[k])))
+      .filter((k) => !SKIP.has(k) && (boss || !MONEY_KEY.test(k)) && (r.action !== 'update' || JSON.stringify(r.old_data?.[k]) !== JSON.stringify(r.new_data?.[k])))
       .map((k) => ({ k, o: r.old_data?.[k], n: r.new_data?.[k] }))
 
   return (
@@ -65,7 +71,7 @@ export default function Audit() {
         <input type="date" value={f.to} onChange={(e) => e.target.value && set('to', e.target.value)} aria-label="По дату" style={{ width: 'auto' }} />
         <select value={f.entity} onChange={(e) => set('entity', e.target.value)} aria-label="Раздел">
           <option value="">Все разделы</option>
-          {Object.entries(ENTITY).map(([k, v]) => (
+          {Object.entries(ENTITY).filter(([k]) => boss || !MONEY_ENT.has(k)).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
             </option>
