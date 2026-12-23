@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, State, PageHead, Empty, Icon, act, fmtDateTime, TZ } from '../lib/ui'
+import { useLoad, must, State, PageHead, Empty, Icon, act, fmtDateTime, TZ, Modal } from '../lib/ui'
 import { LeadCard } from './Trials'
 import { Link } from 'react-router-dom'
 
@@ -135,6 +135,68 @@ export default function Reminders() {
     if (await act(async () => must(await sb.from('trial_events').update({ done: true }).eq('id', e.id)), 'Задача выполнена')) reload()
   }
 
+  // 23.12 «Газыри»: перенос пробного через календарь; мои продажи за месяц (одна продажа — один газырь)
+  const [move, setMove] = useState<Lead | null>(null)
+  const mySales = useLoad(async () => {
+    if (!sales) return 0
+    const { count, error: e } = await sb.from('sales').select('id', { count: 'exact', head: true }).eq('manager_id', me.id).eq('status', 'active').gte('created_at', `${today.slice(0, 8)}01T00:00:00+05:00`)
+    if (e) throw e
+    return count ?? 0
+  }, [sales])
+  const canMove = (k: Kind) => k === 'booked' || k === 'missed' || k === 'noshow'
+  // Следующее дело — первое по важности: задачи, новые заявки, напоминания о пробном, неотмеченные…
+  const nextK = SECTIONS.find((s) => lists[s.k].length)?.k
+  const next = nextK ? lists[nextK][0] : null
+
+  // Кнопки строки — одни и те же в списках и в карточке «Следующее дело»
+  const actions = (k: Kind, l: Lead) => {
+    const d = digits(l.phone)
+    return (
+      <div className="rem-actions">
+        {d.length >= 10 && (
+          <>
+            <a className="btn sm" href={`https://wa.me/${d}${k === 'task' ? '' : `?text=${encodeURIComponent(TEXT[k](l))}`}`} target="_blank" rel="noreferrer">
+              WhatsApp
+            </a>{' '}
+            <a className="btn ghost sm" href={`tel:+${d}`}>
+              Позвонить
+            </a>{' '}
+          </>
+        )}
+        {k === 'task' ? (
+          tasks(l).map((e) => (
+            <button key={e.id} className="btn ghost sm" onClick={() => taskDone(e)}>
+              <Icon name="check" size={14} /> Готово
+            </button>
+          ))
+        ) : (
+          <>
+            {k === 'missed' && (
+              <>
+                <button className="btn sm" onClick={() => setResult(l, 'attended')}>
+                  Пришёл
+                </button>{' '}
+                <button className="btn ghost sm" onClick={() => setResult(l, 'no_show')}>
+                  Не пришёл
+                </button>{' '}
+              </>
+            )}
+            {canMove(k) && (
+              <>
+                <button className="btn ghost sm" onClick={() => setMove(l)}>
+                  <Icon name="calendar" size={14} /> Перенести
+                </button>{' '}
+              </>
+            )}
+            <button className="btn ghost sm" onClick={() => markSent(l, k as Exclude<Kind, 'task'>)}>
+              <Icon name="check" size={14} /> Отправил
+            </button>
+          </>
+        )}
+      </div>
+    )
+  }
+
   return (
     <>
       <PageHead title="Напоминания" sub={data ? (total ? isToday ? `Сегодня написать: ${total}` : `Пробных и задач: ${total}` : isToday ? 'На сегодня всё сделано' : `На ${dayLabel(pick)} напоминаний нет`) : undefined} />
@@ -147,6 +209,27 @@ export default function Reminders() {
         <span className="muted">{dayLabel(pick)}</span>
       </div>
       <State loading={loading} error={error}>
+        {sales && mySales.data != null && (
+          <section className="card gz-card">
+            <div>
+              <small className="muted">Мои продажи в {MONTH_IN[Number(today.slice(5, 7)) - 1]}</small>
+              <b className="gz-big">{mySales.data}</b>
+            </div>
+            {mySales.data ? <Gazyri n={mySales.data} /> : <small className="muted">Первая продажа заполнит первый газырь</small>}
+          </section>
+        )}
+        {isToday && next && nextK && (
+          <section className="next-card">
+            <small className="muted">Следующее дело · {SECTIONS.find((s) => s.k === nextK)!.title.toLowerCase()}</small>
+            <button className="link next-title" onClick={() => setOpenId(next.id)}>
+              {nextK === 'task' ? tasks(next)[0]?.text ?? next.child_name : next.child_name}
+            </button>
+            <small className="muted">
+              {[next.child_name !== (tasks(next)[0]?.text ?? next.child_name) && next.child_name, next.parent_name, next.phone, next.branch?.name, next.trial_at && 'пробное ' + fmtDateTime(next.trial_at)].filter(Boolean).join(' · ')}
+            </small>
+            {actions(nextK, next)}
+          </section>
+        )}
         {total === 0 && <Empty text={isToday ? 'Сегодня некому писать — все пробники в работе' : 'На этот день пробных и задач нет'} icon="check" />}
         {SECTIONS.filter((s) => lists[s.k].length).map((s) => (
           <section key={s.k} className="card flush">
@@ -158,7 +241,6 @@ export default function Reminders() {
             </div>
             <div>
                   {lists[s.k].map((l) => {
-                    const d = digits(l.phone)
                     return (
                       <div key={s.k + l.id} className="rem-row">
                         <div>
@@ -174,41 +256,7 @@ export default function Reminders() {
                               </small>
                             ))}
                         </div>
-                        <div className="rem-actions">
-                          {d.length >= 10 && (
-                            <>
-                              <a className="btn sm" href={`https://wa.me/${d}${s.k === 'task' ? '' : `?text=${encodeURIComponent(TEXT[s.k](l))}`}`} target="_blank" rel="noreferrer">
-                                WhatsApp
-                              </a>{' '}
-                              <a className="btn ghost sm" href={`tel:+${d}`}>
-                                Позвонить
-                              </a>{' '}
-                            </>
-                          )}
-                          {s.k === 'task' ? (
-                            tasks(l).map((e) => (
-                              <button key={e.id} className="btn ghost sm" onClick={() => taskDone(e)}>
-                                <Icon name="check" size={14} /> Готово
-                              </button>
-                            ))
-                          ) : (
-                            <>
-                              {s.k === 'missed' && (
-                                <>
-                                  <button className="btn sm" onClick={() => setResult(l, 'attended')}>
-                                    Пришёл
-                                  </button>{' '}
-                                  <button className="btn ghost sm" onClick={() => setResult(l, 'no_show')}>
-                                    Не пришёл
-                                  </button>{' '}
-                                </>
-                              )}
-                              <button className="btn ghost sm" onClick={() => markSent(l, s.k as Exclude<Kind, 'task'>)}>
-                                <Icon name="check" size={14} /> Отправил
-                              </button>
-                            </>
-                          )}
-                        </div>
+                        {actions(s.k, l)}
                       </div>
                     )
                   })}
@@ -300,10 +348,23 @@ export default function Reminders() {
                         </button>{' '}
                         <button className="btn ghost sm" onClick={() => setResult(l, 'no_show')}>
                           Не пришёл
+                        </button>{' '}
+                        <button className="btn ghost sm" onClick={() => setMove(l)}>
+                          <Icon name="calendar" size={14} /> Перенести
                         </button>
                       </>
                     ) : (
-                      <span className={'badge ' + (came(l) === 'yes' ? 'ok' : 'bad')}>{CAME_LABEL[l.status]}</span>
+                      <>
+                        <span className={'badge ' + (came(l) === 'yes' ? 'ok' : 'bad')}>{CAME_LABEL[l.status]}</span>
+                        {l.status === 'no_show' && (
+                          <>
+                            {' '}
+                            <button className="btn ghost sm" onClick={() => setMove(l)}>
+                              <Icon name="calendar" size={14} /> Перенести
+                            </button>
+                          </>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -313,6 +374,105 @@ export default function Reminders() {
         )}
       </State>
       {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={() => { reload(); dayTrials.reload() }} />}
+      {move && <MoveTrial lead={move} authorId={me.id} onClose={() => setMove(null)} onDone={() => { setMove(null); reload(); dayTrials.reload() }} />}
     </>
+  )
+}
+
+const MONTH_IN = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре']
+const MONTH = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь']
+const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+
+// Газыри — патроны на черкеске: один заполненный газырь — одна продажа. Плана пока нет, поэтому показываем только сделанное.
+export function Gazyri({ n, max = 30 }: { n: number; max?: number }) {
+  const shown = Math.min(n, max)
+  return (
+    <div className="gz" role="img" aria-label={`Продаж: ${n}`}>
+      {Array.from({ length: shown }, (_, i) => <i key={i} className="f" />)}
+      {n > max && <small className="muted">+{n - max}</small>}
+    </div>
+  )
+}
+
+// Перенос пробного: быстрые даты, календарь месяца, время, причина. Пишет новую дату и запись в историю пробника.
+function MoveTrial({ lead, authorId, onClose, onDone }: { lead: Lead; authorId: string; onClose: () => void; onDone: () => void }) {
+  const today0 = day(new Date())
+  const oldTime = lead.trial_at ? new Date(lead.trial_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: TZ }) : '11:00'
+  const [pick, setPick] = useState('')
+  const [time, setTime] = useState(oldTime)
+  const [why, setWhy] = useState('')
+  const [mon, setMon] = useState(today0.slice(0, 7)) // YYYY-MM
+  const [busy, setBusy] = useState(false)
+  const wd = (d: string) => (new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7 // 0 = понедельник
+  const nextSat = (skip: number) => { let d = shift(today0, 1); while (wd(d) !== 5) d = shift(d, 1); return shift(d, skip * 7) }
+  const quick: [string, string][] = [['Завтра', shift(today0, 1)], ['Эта суббота', nextSat(0)], ['След. суббота', nextSat(1)], ['Через неделю', shift(today0, 7)]]
+  const short = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+  const [y, m] = mon.split('-').map(Number)
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const first = wd(`${mon}-01`)
+  const monShift = (n: number) => { const d = new Date(Date.UTC(y, m - 1 + n, 1)); setMon(d.toISOString().slice(0, 7)) }
+  const choose = (d: string) => { setPick(d); setMon(d.slice(0, 7)) }
+
+  async function save() {
+    if (!pick) return
+    setBusy(true)
+    const from = lead.trial_at ? fmtDateTime(lead.trial_at) : 'без даты'
+    const ok = await act(async () => {
+      if (!/^\d{2}:\d{2}$/.test(time)) throw new Error('Укажите время')
+      const at = `${pick}T${time}:00+05:00`
+      must(await sb.from('trial_leads').update({ trial_at: at, status: 'booked' }).eq('id', lead.id))
+      must(await sb.from('trial_events').insert({ trial_lead_id: lead.id, kind: 'comment', text: `Пробное перенесено с ${from} на ${pick.split('-').reverse().join('.')} ${time}${why.trim() ? `. Причина: ${why.trim()}` : ''}`, author_id: authorId }))
+    }, `Пробное перенесено на ${short(pick)}, ${time}`)
+    setBusy(false)
+    if (ok) onDone()
+  }
+
+  return (
+    <Modal
+      title={`Перенести пробное: ${lead.child_name}`}
+      onClose={onClose}
+      footer={
+        <button className="btn wide" disabled={!pick || busy} onClick={save}>
+          {busy ? 'Сохраняю…' : pick ? `Перенести на ${short(pick)}, ${time}` : 'Выберите день'}
+        </button>
+      }
+    >
+      <p className="muted" style={{ marginTop: 0 }}>Сейчас: {lead.trial_at ? fmtDateTime(lead.trial_at) : 'дата не назначена'}{lead.branch ? ` · ${lead.branch.name}` : ''}</p>
+      <div className="mv-quick">
+        {quick.map(([t, d]) => (
+          <button key={t} type="button" className={'btn ghost' + (pick === d ? ' on' : '')} onClick={() => choose(d)}>
+            {t}
+            <small>{short(d)}</small>
+          </button>
+        ))}
+      </div>
+      <div className="mv-head">
+        <button type="button" className="icon-btn" onClick={() => monShift(-1)} disabled={mon <= today0.slice(0, 7)} aria-label="Прошлый месяц">‹</button>
+        <b>{MONTH[m - 1]} {y}</b>
+        <button type="button" className="icon-btn" onClick={() => monShift(1)} aria-label="Следующий месяц">›</button>
+      </div>
+      <div className="mv-cal">
+        {WD.map((w) => <i key={w}>{w}</i>)}
+        {Array.from({ length: first }, (_, i) => <span key={'e' + i} />)}
+        {Array.from({ length: days }, (_, i) => {
+          const d = `${mon}-${String(i + 1).padStart(2, '0')}`
+          return (
+            <button key={d} type="button" disabled={d < today0} className={(pick === d ? 'on ' : '') + (wd(d) === 5 ? 'sat' : '')} onClick={() => choose(d)} aria-label={short(d)} aria-pressed={pick === d}>
+              {i + 1}
+            </button>
+          )
+        })}
+      </div>
+      <div className="form-grid" style={{ marginTop: 12 }}>
+        <label className="field">
+          <span>Время</span>
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Причина</span>
+          <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Например: заболел, просят следующую субботу" />
+        </label>
+      </div>
+    </Modal>
   )
 }
