@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, fetchAll, State, PageHead, Empty, fmtDateTime, fmtDate, money, DateRange } from '../lib/ui'
+import { useLoad, must, fetchAll, State, PageHead, Empty, fmtDateTime, fmtDate, money, DateRange, Modal, Field, act } from '../lib/ui'
 import HomeToday from './HomeToday'
 import HomeSales from './HomeSales'
-import { monthBounds, thisPeriod, loadBranches } from '../lib/refs'
+import { monthBounds, thisPeriod, thisMonth, monthName, loadBranches } from '../lib/refs'
+import { Gazyri, loadPlans, type Plan } from './Reminders'
 import { KPI } from './Trials'
 
 type OpenShift = { id: string; started_at: string; profiles: { full_name: string } | null; branches: { name: string } | null }
@@ -39,6 +40,7 @@ export default function Home() {
   return (
     <>
       <PageHead title={`Здравствуйте, ${me.full_name.split(' ')[0]}`} sub={new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })} />
+      {me.role === 'director' && <StudioPlan />}
       {me.role === 'director' && <MonthMoney students={data?.students} />}
       <HomeToday />
       <div className="grid-2">
@@ -185,6 +187,69 @@ function Events() {
         ))
       ) : (
         <Empty text="Событий пока нет" icon="clock" />
+      )}
+    </section>
+  )
+}
+
+// «Студия»: продажи отдела продаж за месяц против плана директора. План — настройка crm_settings 'sales_plan' (пишет только директор).
+function StudioPlan() {
+  const m = thisMonth()
+  const [edit, setEdit] = useState<Plan | null>(null)
+  const { data, error, reload } = useLoad(async () => {
+    const [{ count, error: e }, plans] = await Promise.all([
+      // только продажи отдела продаж (новые клиенты), без продлений — та же мера, что у менеджера в «Мой день»
+      sb.from('sales').select('id, manager:profiles!sales_manager_id_fkey!inner(role)', { count: 'exact', head: true }).eq('status', 'active').eq('manager.role', 'sales').gte('created_at', `${m}-01T00:00:00+05:00`),
+      loadPlans(),
+    ])
+    if (e) throw e
+    return { n: count ?? 0, plans }
+  }, [m])
+  if (error) return <State loading={false} error={error}>{null}</State>
+  if (!data) return null
+  const plan = data.plans[m] ?? {}
+  async function save() {
+    const num = (v?: number) => (v && v > 0 ? Math.round(v) : undefined)
+    const next = { ...data!.plans, [m]: { studio: num(edit?.studio), manager: num(edit?.manager) } }
+    if (await act(async () => must(await sb.from('crm_settings').upsert({ key: 'sales_plan', value: next })), 'План сохранён')) {
+      setEdit(null)
+      reload()
+    }
+  }
+  return (
+    <section className="card gz-card">
+      <div>
+        <small className="muted">Студия · продажи отдела продаж, {monthName(m).toLowerCase()}</small>
+        <b className="gz-big">
+          {data.n}
+          {plan.studio ? <small className="muted"> из {plan.studio} по плану</small> : null}
+        </b>
+        <small className="muted block">
+          {plan.manager ? `План на менеджера: ${plan.manager}` : 'План не задан'} ·{' '}
+          <button className="link" onClick={() => setEdit({ ...plan })}>
+            Изменить план
+          </button>
+        </small>
+      </div>
+      <Gazyri n={data.n} of={plan.studio} max={60} />
+      {edit && (
+        <Modal
+          title={`План продаж · ${monthName(m).toLowerCase()}`}
+          onClose={() => setEdit(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setEdit(null)}>Отмена</button>
+              <button className="btn" onClick={save}>Сохранить</button>
+            </>
+          }
+        >
+          <Field label="Отдел продаж, всего продаж за месяц">
+            <input type="number" min={0} value={edit.studio ?? ''} onChange={(e) => setEdit({ ...edit, studio: e.target.value ? Number(e.target.value) : undefined })} />
+          </Field>
+          <Field label="На одного менеджера продаж" hint="Видит менеджер в «Мой день»">
+            <input type="number" min={0} value={edit.manager ?? ''} onChange={(e) => setEdit({ ...edit, manager: e.target.value ? Number(e.target.value) : undefined })} />
+          </Field>
+        </Modal>
       )}
     </section>
   )

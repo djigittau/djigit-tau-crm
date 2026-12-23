@@ -138,10 +138,13 @@ export default function Reminders() {
   // 23.12 «Газыри»: перенос пробного через календарь; мои продажи за месяц (одна продажа — один газырь)
   const [move, setMove] = useState<Lead | null>(null)
   const mySales = useLoad(async () => {
-    if (!sales) return 0
-    const { count, error: e } = await sb.from('sales').select('id', { count: 'exact', head: true }).eq('manager_id', me.id).eq('status', 'active').gte('created_at', `${today.slice(0, 8)}01T00:00:00+05:00`)
+    if (!sales) return null
+    const [{ count, error: e }, plan] = await Promise.all([
+      sb.from('sales').select('id', { count: 'exact', head: true }).eq('manager_id', me.id).eq('status', 'active').gte('created_at', `${today.slice(0, 8)}01T00:00:00+05:00`),
+      loadPlan(today.slice(0, 7)),
+    ])
     if (e) throw e
-    return count ?? 0
+    return { n: count ?? 0, of: plan.manager }
   }, [sales])
   const canMove = (k: Kind) => k === 'booked' || k === 'missed' || k === 'noshow'
   // Следующее дело — первое по важности: задачи, новые заявки, напоминания о пробном, неотмеченные…
@@ -213,9 +216,12 @@ export default function Reminders() {
           <section className="card gz-card">
             <div>
               <small className="muted">Мои продажи в {MONTH_IN[Number(today.slice(5, 7)) - 1]}</small>
-              <b className="gz-big">{mySales.data}</b>
+              <b className="gz-big">
+                {mySales.data.n}
+                {mySales.data.of ? <small className="muted"> из {mySales.data.of} по плану</small> : null}
+              </b>
             </div>
-            {mySales.data ? <Gazyri n={mySales.data} /> : <small className="muted">Первая продажа заполнит первый газырь</small>}
+            {mySales.data.n || mySales.data.of ? <Gazyri n={mySales.data.n} of={mySales.data.of} /> : <small className="muted">Первая продажа заполнит первый газырь</small>}
           </section>
         )}
         {isToday && next && nextK && (
@@ -383,16 +389,24 @@ const MONTH_IN = ['январе', 'феврале', 'марте', 'апреле'
 const MONTH = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь']
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 
-// Газыри — патроны на черкеске: один заполненный газырь — одна продажа. Плана пока нет, поэтому показываем только сделанное.
-export function Gazyri({ n, max = 30 }: { n: number; max?: number }) {
-  const shown = Math.min(n, max)
+// Газыри — патроны на черкеске: заполненный газырь — одна продажа, пустые — сколько осталось до плана.
+export function Gazyri({ n, of = 0, max = 40 }: { n: number; of?: number; max?: number }) {
+  const total = Math.max(n, of)
   return (
-    <div className="gz" role="img" aria-label={`Продаж: ${n}`}>
-      {Array.from({ length: shown }, (_, i) => <i key={i} className="f" />)}
-      {n > max && <small className="muted">+{n - max}</small>}
+    <div className="gz" role="img" aria-label={of ? `Продаж: ${n} из ${of}` : `Продаж: ${n}`}>
+      {Array.from({ length: Math.min(total, max) }, (_, i) => <i key={i} className={i < n ? 'f' : 'e'} />)}
+      {total > max && <small className="muted">+{total - max}</small>}
     </div>
   )
 }
+
+// План продаж задаёт директор: одна настройка crm_settings 'sales_plan' = { 'ГГГГ-ММ': { studio, manager } }.
+export type Plan = { studio?: number; manager?: number }
+export async function loadPlans(): Promise<Record<string, Plan>> {
+  const r = (await sb.from('crm_settings').select('value').eq('key', 'sales_plan').maybeSingle().then(must)) as { value: Record<string, Plan> } | null
+  return r?.value ?? {}
+}
+export const loadPlan = async (month: string) => (await loadPlans())[month] ?? {}
 
 // Перенос пробного: быстрые даты, календарь месяца, время, причина. Пишет новую дату и запись в историю пробника.
 function MoveTrial({ lead, authorId, onClose, onDone }: { lead: Lead; authorId: string; onClose: () => void; onDone: () => void }) {

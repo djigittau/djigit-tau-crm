@@ -685,3 +685,7 @@ body { font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
   .gz i { width: 9px; height: 24px; }
   .mv-quick .btn, .mv-cal button { min-height: 46px; }
 }
+/* 23.12 Газыри шаг 2: пустой газырь — сколько осталось до плана */
+.gz i.e { background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+:root[data-theme=light] .gz i.e { background: rgba(0,0,0,.06); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.gz-big small { font: 500 15px/1.2 Manrope, system-ui, sans-serif; margin-left: 6px; }

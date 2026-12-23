@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react'
+import { useMe } from '../lib/auth'
 import { sb } from '../lib/supabase'
 import { useLoad, must, State, Empty, PageHead, money, fmtDate, DateRange } from '../lib/ui'
 import type { Period } from '../lib/refs'
-import { monthBounds } from '../lib/refs'
+import { monthBounds, thisPeriod } from '../lib/refs'
 
 type Row = {
   group_id: string
@@ -17,7 +18,7 @@ type Row = {
 
 // Расшифровка зарплаты тренера: группы → ученики, кто сколько и когда оплатил, его процент.
 // Считает база (trainer_salary_detail, миграция 0039) — та же логика, что в начислениях.
-export default function TrainerSalary({ id, period, setPeriod, onBack, accruals }: { id: string; period: Period; setPeriod: (p: Period) => void; onBack: () => void; accruals?: ReactNode }) {
+export default function TrainerSalary({ id, period, setPeriod, onBack, accruals }: { id: string; period: Period; setPeriod: (p: Period) => void; onBack?: () => void; accruals?: ReactNode }) {
   const month = period.from.slice(0, 7) // начисление в базе — за целый месяц
   const [open, setOpen] = useState<Set<string>>(new Set())
   const { data, loading, error } = useLoad(async () => {
@@ -57,9 +58,11 @@ export default function TrainerSalary({ id, period, setPeriod, onBack, accruals 
   return (
     <>
       <PageHead title={data?.name || 'Тренер'} sub={`${pct}% от оплат учеников своих групп за месяц`}>
-        <button className="btn ghost" onClick={onBack}>
-          ← Все зарплаты
-        </button>
+        {onBack && (
+          <button className="btn ghost" onClick={onBack}>
+            ← Все зарплаты
+          </button>
+        )}
       </PageHead>
       <div className="toolbar">
         <DateRange value={period} onChange={setPeriod} />
@@ -135,7 +138,9 @@ export default function TrainerSalary({ id, period, setPeriod, onBack, accruals 
               </div>
             </section>
             <p className="muted small">
-              Живой расчёт по оплатам. Цифра в «Зарплатах» обновится после «Рассчитать за месяц» (утверждённые не меняются).
+              {onBack
+                ? 'Живой расчёт по оплатам. Цифра в «Зарплатах» обновится после «Рассчитать за месяц» (утверждённые не меняются).'
+                : 'Живой расчёт по оплатам учеников. Итог за месяц утверждает директор.'}
             </p>
           </>
         ) : (
@@ -152,4 +157,11 @@ export default function TrainerSalary({ id, period, setPeriod, onBack, accruals 
       )}
     </>
   )
+}
+
+// «Заработок» тренера: та же расшифровка, только своя (база отдаёт тренеру лишь его строки).
+export function MySalary() {
+  const me = useMe()
+  const [period, setPeriod] = useState(thisPeriod())
+  return <TrainerSalary id={me.id} period={period} setPeriod={setPeriod} />
 }
