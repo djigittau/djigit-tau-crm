@@ -57,7 +57,7 @@ export default function TrainerSalary({ id, period, setPeriod, onBack, accruals 
 
   return (
     <>
-      <PageHead title={data?.name || 'Тренер'} sub={`${pct}% от оплат учеников своих групп за месяц`}>
+      <PageHead title={onBack ? data?.name || 'Тренер' : 'Заработок'} sub={`${pct}% от оплат учеников своих групп за месяц`}>
         {onBack && (
           <button className="btn ghost" onClick={onBack}>
             ← Все зарплаты

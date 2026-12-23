@@ -5,6 +5,7 @@ import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Icon, act, TZ } from '../lib/ui'
 import { today } from '../lib/refs'
 import AttendanceTrainers from './AttendanceTrainers'
+import { Gazyri } from './Reminders'
 
 type Lesson = {
   id: string
@@ -22,6 +23,7 @@ type Status = 'present' | 'absent' | 'excused' | 'makeup'
 type Mark = { student_id: string; status: Status; note: string | null; students: { full_name: string } | null }
 const MARK: Record<Status, string> = { present: 'Был', absent: 'Не был', excused: 'Уважительная', makeup: 'Отработка' }
 
+const now0 = () => Date.now()
 const hm = (t: string) => new Date(t).toLocaleTimeString('ru-RU', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
 // Сутки по Алматы (UTC+5, без перехода на летнее время).
 const dayRange = (d: string) => [new Date(`${d}T00:00:00+05:00`).toISOString(), new Date(`${d}T24:00:00+05:00`).toISOString()]
@@ -44,7 +46,10 @@ function Mark() {
     ) as unknown as Lesson[]
   }, [day])
 
-  const lesson = lessons.data?.find((l) => l.id === lessonId) ?? lessons.data?.[0]
+  // по умолчанию — текущее или ближайшее занятие (то, что ещё не закончилось), иначе последнее за день
+  const now = Date.now()
+  const live = lessons.data?.find((l) => l.status !== 'cancelled' && new Date(l.starts_at).getTime() + l.duration_min * 6e4 > now)
+  const lesson = lessons.data?.find((l) => l.id === lessonId) ?? live ?? lessons.data?.[lessons.data.length - 1]
 
   return (
     <>
@@ -67,7 +72,8 @@ function Mark() {
               {lessons.data.map((l) => (
                 <button key={l.id} className={'lesson-tab' + (l.id === lesson?.id ? ' on' : '') + (l.status === 'cancelled' ? ' cancelled' : '')} onClick={() => setLessonId(l.id)}>
                   <b>
-                    {hm(l.starts_at)} · {l.branch?.name}
+                    {hm(l.starts_at)}
+                    {l.branch?.name ? ` · ${l.branch.name}` : ''}
                   </b>{' '}
                   {l.groups?.name}
                   <small>{l.trainer?.full_name ?? ''}</small>
@@ -137,8 +143,25 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
   const marked = data ? [...data.markMap.values()] : []
   const present = marked.filter((m) => m.status === 'present' || m.status === 'makeup').length
 
+  const t0 = new Date(lesson.starts_at).getTime()
+  const t1 = t0 + lesson.duration_min * 6e4
+  const when = now0() < t0 ? 'Далее' : now0() < t1 ? 'Сейчас' : 'Прошло'
   return (
     <State loading={loading && !data /* после отметки таблица остаётся — без «Загрузка…» страницу не перекидывает наверх */} error={error}>
+      {data && (
+        <section className="next-card lesson-now">
+          <small className="muted">
+            {[when, `${hm(lesson.starts_at)}–${hm(new Date(t1).toISOString())}`, lesson.branch?.name].filter(Boolean).join(' · ')}
+          </small>
+          <b className="next-title">{lesson.groups?.name}</b>
+          <div className="gzrow">
+            <span className="muted">
+              Пришли {present} из {data.roster.length}
+            </span>
+            {data.roster.length > 0 && <Gazyri n={present} of={data.roster.length} />}
+          </div>
+        </section>
+      )}
       {data && (
         <section className="card flush">
           <div className="board-head">
@@ -235,10 +258,12 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
 
 export default function Attendance() {
   const [tab, setTab] = useState<'mark' | 'trainers'>('mark')
+  const trainer = useMe().role === 'trainer'
   return (
     <>
-      <PageHead title="Посещаемость" sub={tab === 'mark' ? 'Выберите занятие и отметьте каждого ученика' : 'Кто отмечает занятия и как ходят ученики'} />
-      <div className="seg" style={{ marginBottom: 14 }}>
+      <PageHead title={trainer ? 'Занятие' : 'Посещаемость'} sub={trainer ? undefined : tab === 'mark' ? 'Выберите занятие и отметьте каждого ученика' : 'Кто отмечает занятия и как ходят ученики'} />
+      {/* тренеру — сразу занятие, без переключателя (как в предпоказе) */}
+      <div className="seg" style={{ marginBottom: 14, display: trainer ? 'none' : undefined }}>
         <button className={tab === 'mark' ? 'on' : ''} onClick={() => setTab('mark')}>
           Отметить занятие
         </button>

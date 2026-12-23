@@ -25,13 +25,13 @@ export const MENU: MenuItem[] = [
   // 23.12: деньги студии — только директор. Управляющий и админ принимают оплату в карточке ученика.
   { to: '/payments', label: 'Оплаты', icon: 'check', roles: ['director'], group: 'Продажи' },
   { to: '/left', label: 'Ушли', icon: 'users', roles: OFFICE, group: 'Продажи' },
-  { to: '/attendance', label: 'Посещаемость', icon: 'check', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
+  { to: '/attendance', label: 'Посещаемость', icon: 'check', roles: OFFICE, group: 'Учебный отдел' },
+  { to: '/attendance', label: 'Занятие', icon: 'check', roles: ['trainer'], group: 'Учебный отдел' },
   { to: '/students', label: 'Ученики', icon: 'users', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
   { to: '/frozen', label: 'Заморозка', icon: 'users', roles: OFFICE, group: 'Учебный отдел' },
   { to: '/groups', label: 'Группы', icon: 'layers', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
   { to: '/schedule', label: 'Расписание', icon: 'calendar', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
   { to: '/my-trials', label: 'Пробники', icon: 'funnel', roles: ['trainer'], group: 'Учебный отдел' },
-  { to: '/my-salary', label: 'Заработок', icon: 'layers', roles: ['trainer'], group: 'Учебный отдел' },
   { to: '/tasks', label: 'Задачи', icon: 'check', roles: ['trainer'], group: 'Учебный отдел' },
   // Выручка, расходы и прибыль (итоги) — только директор.
   { to: '/finance', label: 'Финансы', icon: 'layers', roles: ['director'], group: 'Финансы' },
@@ -52,6 +52,8 @@ export const MENU: MenuItem[] = [
   { to: '/audit', label: 'Журнал действий', icon: 'lock', roles: OFFICE, group: 'Персонал' },
   { to: '/amocrm', label: 'Интеграция amoCRM', icon: 'key', roles: ['director'], group: 'Персонал' },
   // Продажи и тренер отмечают смену каждый день — отдельной кнопкой слева, а не в меню профиля.
+  // тренер (как в предпоказе): внизу три кнопки — Учебный · Заработок · Смена
+  { to: '/my-salary', label: 'Заработок', icon: 'layers', roles: ['trainer'], group: '' },
   { to: '/shift', label: 'Смена', icon: 'clock', roles: ['sales', 'trainer'], group: '' },
 ]
 // Слева — отделы, внутри отдела — вкладки. Короткие подписи вкладок.
