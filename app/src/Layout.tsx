@@ -77,7 +77,9 @@ export default function Layout() {
       const now = new Date().toISOString()
       const next: Record<string, number> = {}
       if (me.role !== 'trainer') {
-        const { count } = await sb.from('trial_leads').select('id', { count: 'exact', head: true }).or(`status.eq.new,and(status.eq.booked,trial_at.lt.${now})`)
+        // только этот месяц: хвосты прошлого месяца остаются там (как в «Мой день»)
+        const m0 = new Date(new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' }).slice(0, 8) + '01T00:00:00+05:00').toISOString()
+        const { count } = await sb.from('trial_leads').select('id', { count: 'exact', head: true }).or(`and(status.eq.new,created_at.gte.${m0}),and(status.eq.booked,trial_at.lt.${now},trial_at.gte.${m0})`)
         next['/trials'] = count ?? 0
       }
       if (me.role !== 'trainer') {

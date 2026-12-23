@@ -100,16 +100,20 @@ export default function Reminders() {
   const leads = data ?? []
   // по дате и времени пробного: раньше — выше
   const byTrial = (a: Lead, b: Lead) => (a.trial_at ?? '').localeCompare(b.trial_at ?? '')
+  // 23.12 по просьбе заказчика: хвосты прошлого месяца остаются в прошлом месяце — с 1-го числа «Мой день»
+  // показывает только пробники этого месяца (данные не удаляются, старые видны в «Пробниках»).
+  const monthStart = today.slice(0, 8) + '01'
+  const inMonth = (l: Lead) => day(l.trial_at ?? l.created_at) >= monthStart
   const lists: Record<Kind, Lead[]> = {
     task: leads.filter((l) => tasks(l).length),
     // день в день: пробное в выбранную дату (сегодня — ещё не начавшиеся)
     booked: leads.filter((l) => l.status === 'booked' && l.trial_at && day(l.trial_at) === pick && (!isToday || new Date(l.trial_at).getTime() > Date.now()) && !sentToday(l)).sort(byTrial),
     // остальные разделы — работа на сегодня, на другие даты не показываются
-    new: isToday ? leads.filter((l) => l.status === 'new' && !sentToday(l)) : [],
-    missed: isToday ? leads.filter((l) => l.status === 'booked' && l.trial_at && new Date(l.trial_at).getTime() <= Date.now() && !sentToday(l)).sort(byTrial) : [],
-    noshow: isToday ? leads.filter((l) => l.status === 'no_show' && !sentToday(l)).sort(byTrial) : [],
-    attended: isToday ? leads.filter((l) => l.status === 'attended' && !sentToday(l)) : [],
-    thinking: isToday ? leads.filter((l) => l.status === 'thinking' && !sentToday(l)) : [],
+    new: isToday ? leads.filter((l) => l.status === 'new' && day(l.created_at) >= monthStart && !sentToday(l)) : [],
+    missed: isToday ? leads.filter((l) => l.status === 'booked' && l.trial_at && inMonth(l) && new Date(l.trial_at).getTime() <= Date.now() && !sentToday(l)).sort(byTrial) : [],
+    noshow: isToday ? leads.filter((l) => l.status === 'no_show' && inMonth(l) && !sentToday(l)).sort(byTrial) : [],
+    attended: isToday ? leads.filter((l) => l.status === 'attended' && inMonth(l) && !sentToday(l)) : [],
+    thinking: isToday ? leads.filter((l) => l.status === 'thinking' && inMonth(l) && !sentToday(l)) : [],
   }
   const renewShown = isToday ? renew : []
   const dayShown = dayList.filter((l) => !dayF || came(l) === dayF).sort((a, b) => (a.branch?.name ?? '').localeCompare(b.branch?.name ?? '') || byTrial(a, b))
