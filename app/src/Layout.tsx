@@ -5,6 +5,7 @@ import { Icon, initials, ThemeToggle, act, toast, fmtDateTime, type IconName } f
 import { ROLE_LABEL, sb, type Role } from './lib/supabase'
 import GlobalSearch from './GlobalSearch'
 import ImportExcel from './pages/ImportExcel'
+import Helper from './Helper'
 
 // Меню зависит от роли. Пункты добавляются по мере готовности этапов — неработающих разделов нет.
 export type MenuItem = { to: string; label: string; icon: IconName; roles: Role[]; group: string }
@@ -13,11 +14,14 @@ const OFFICE: Role[] = ['director', 'manager', 'admin']
 // 22.12 «Горный орёл»: слева только отделы, страницы отдела — вкладками сверху. Порядок внутри отдела = порядок вкладок.
 export const MENU: MenuItem[] = [
   { to: '/', label: 'Главная', icon: 'home', roles: OFFICE, group: '' },
+  // 23.12: поручения сотрудникам (0051). У продаж — внутри «Продаж», у офиса — отдельной кнопкой.
+  { to: '/tasks', label: 'Задачи', icon: 'check', roles: OFFICE, group: '' },
   { to: '/profile', label: 'Профиль', icon: 'user', roles: ALL, group: 'me' },
   { to: '/shift', label: 'Смена', icon: 'clock', roles: ['manager', 'admin'], group: 'me' },
   { to: '/reminders', label: 'Мой день', icon: 'home', roles: ['sales'], group: 'Продажи' },
   { to: '/reminders', label: 'Напоминания', icon: 'bell', roles: OFFICE, group: 'Продажи' },
   { to: '/trials', label: 'Пробники', icon: 'funnel', roles: [...OFFICE, 'sales'], group: 'Продажи' },
+  { to: '/tasks', label: 'Задачи', icon: 'check', roles: ['sales'], group: 'Продажи' },
   // 23.12: деньги студии — только директор. Управляющий и админ принимают оплату в карточке ученика.
   { to: '/payments', label: 'Оплаты', icon: 'check', roles: ['director'], group: 'Продажи' },
   { to: '/left', label: 'Ушли', icon: 'users', roles: OFFICE, group: 'Продажи' },
@@ -28,6 +32,7 @@ export const MENU: MenuItem[] = [
   { to: '/schedule', label: 'Расписание', icon: 'calendar', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
   { to: '/my-trials', label: 'Пробники', icon: 'funnel', roles: ['trainer'], group: 'Учебный отдел' },
   { to: '/my-salary', label: 'Заработок', icon: 'layers', roles: ['trainer'], group: 'Учебный отдел' },
+  { to: '/tasks', label: 'Задачи', icon: 'check', roles: ['trainer'], group: 'Учебный отдел' },
   // Выручка, расходы и прибыль (итоги) — только директор.
   { to: '/finance', label: 'Финансы', icon: 'layers', roles: ['director'], group: 'Финансы' },
   { to: '/analytics', label: 'Аналитика и LTV', icon: 'funnel', roles: ['director'], group: 'Финансы' },
@@ -74,6 +79,10 @@ export default function Layout() {
       if (me.role !== 'trainer') {
         const { count } = await sb.from('trial_leads').select('id', { count: 'exact', head: true }).or(`status.eq.new,and(status.eq.booked,trial_at.lt.${now})`)
         next['/trials'] = count ?? 0
+      }
+      if (me.role !== 'trainer') {
+        const { count } = await sb.from('tasks').select('id', { count: 'exact', head: true }).eq('assignee_id', me.id).is('done_at', null)
+        next['/tasks'] = count ?? 0
       }
       if (me.role !== 'sales') {
         let q = sb.from('lessons').select('id, attendance(count)').gte('starts_at', new Date(Date.now() - 30 * 864e5).toISOString()).lt('starts_at', now).neq('status', 'cancelled')
@@ -236,6 +245,7 @@ export default function Layout() {
             </NavLink>
           )}
           <Outlet />
+          {(me.role === 'director' || me.role === 'manager' || me.role === 'admin') && <Helper />}
         </div>
         {/* Телефон: нижняя панель — 4 главных раздела роли и «Ещё» (открывает всё меню). */}
         <nav className="tabbar" aria-label="Быстрое меню">

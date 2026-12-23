@@ -707,3 +707,49 @@ body { font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
   .day-row .rem-actions { grid-column: 2; }
   .role-sales .content { padding-bottom: 110px; }
 }
+/* 23.12 Задачи (0051) */
+.task-card { display: grid; gap: 4px; margin-bottom: 10px; }
+.task-title { font-size: 16px; }
+.task-card.done { opacity: .55; }
+.task-card.done .task-title { text-decoration: line-through; }
+/* 23.12 Помощник: золотая кнопка с орлом и панель (Helper.tsx) */
+.helper-fab { position: fixed; right: 18px; bottom: 24px; width: 62px; height: 62px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--gold); box-shadow: 0 10px 30px rgba(0,0,0,.5), 0 0 0 6px rgba(209,164,71,.18); z-index: 40; cursor: pointer; }
+.helper-fab img { width: 46px; filter: brightness(0) saturate(100%) invert(7%); }
+.helper-dim { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 60; display: flex; justify-content: flex-end; align-items: flex-end; }
+.helper { width: min(420px, 100%); height: min(680px, 100%); margin: 0 18px 18px 0; display: flex; flex-direction: column; background: linear-gradient(180deg, rgba(209,164,71,.10), transparent 25%), var(--panel); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.helper header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.helper header > div { flex: 1; min-width: 0; }
+.helper header b { display: block; font: 600 14px var(--head-font); }
+.helper-em { width: 36px; height: 36px; border-radius: 50%; background: var(--gold); display: grid; place-items: center; flex: none; }
+.helper-em img { width: 27px; filter: brightness(0) saturate(100%) invert(7%); }
+.helper-voice.off { opacity: .55; }
+.helper-msgs { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.hm { max-width: 88%; padding: 9px 12px; border-radius: 16px; font-size: 15px; line-height: 1.45; }
+.hm.u { align-self: flex-end; background: var(--gold); color: #17130a; font-weight: 600; border-bottom-right-radius: 5px; }
+.hm.b { align-self: flex-start; background: var(--panel-2, rgba(255,255,255,.05)); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
+.hm .btn { margin-top: 8px; }
+.helper-qs { display: flex; gap: 6px; overflow-x: auto; padding: 8px 14px 0; scrollbar-width: none; }
+.helper-qs button { flex: none; height: 40px; padding: 0 12px; border-radius: 20px; border: 1px solid var(--line); background: transparent; color: var(--text); font-size: 14px; cursor: pointer; }
+.helper-qs button.go { background: var(--gold); border-color: var(--gold); color: #17130a; font-weight: 700; }
+.helper-pick { padding: 8px 14px 0; display: grid; gap: 8px; }
+.helper-pick-h { display: flex; justify-content: space-between; align-items: center; }
+.helper-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; max-height: 230px; overflow-y: auto; }
+.helper-people button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 14px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; text-align: center; }
+.helper-people button:hover { border-color: var(--gold); }
+.helper-people .avatar { width: 42px; height: 42px; }
+.helper-people b { font-size: 13px; line-height: 1.2; }
+.helper-people small { font-size: 12px; }
+.helper-task { padding: 8px 14px 0; display: grid; gap: 8px; }
+.helper-to .link { margin-left: 8px; }
+.helper-when { display: flex; flex-wrap: wrap; gap: 6px; }
+.helper-when button { height: 38px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
+.helper-when button.on { background: var(--gold); border-color: var(--gold); color: #17130a; font-weight: 700; }
+.helper-when input { width: auto; height: 38px; }
+.helper-inp { display: flex; gap: 8px; padding: 10px 14px 14px; }
+.helper-inp input { flex: 1; height: 46px; font-size: 16px; }
+.helper-inp .btn { width: 46px; height: 46px; padding: 0; font-size: 18px; }
+@media (max-width: 700px) {
+  .helper-fab { bottom: calc(96px + env(safe-area-inset-bottom)); right: 14px; }
+  .role-sales .fab { right: 14px; }
+  .helper { width: 100%; height: 88%; margin: 0; border-radius: 22px 22px 0 0; }
+}

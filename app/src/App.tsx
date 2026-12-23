@@ -30,6 +30,7 @@ import AmoCRM from './pages/AmoCRM'
 import Audit from './pages/Audit'
 import MyTrials from './pages/MyTrials'
 import { MySalary } from './pages/TrainerSalary'
+import Tasks from './pages/Tasks'
 
 const PAGES: Record<string, () => React.JSX.Element> = {
   '/': Home,
@@ -60,6 +61,7 @@ const PAGES: Record<string, () => React.JSX.Element> = {
   '/audit': Audit,
   '/my-trials': MyTrials,
   '/my-salary': MySalary,
+  '/tasks': Tasks,
 }
 
 function Gate() {

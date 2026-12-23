@@ -1,0 +1,163 @@
+import { useState } from 'react'
+import { sb } from '../lib/supabase'
+import { useMe } from '../lib/auth'
+import { useLoad, must, State, PageHead, Empty, Icon, act, fmtDateTime, Modal, Field } from '../lib/ui'
+import { fromLocalInput } from '../lib/refs'
+
+type Task = {
+  id: string
+  title: string
+  note: string | null
+  due_at: string | null
+  done_at: string | null
+  source: string
+  created_at: string
+  assignee_id: string
+  author_id: string
+  lead: { child_name: string; phone: string | null } | null
+}
+type Person = { id: string; full_name: string; role: string }
+const ROLE: Record<string, string> = { director: 'директор', manager: 'управляющий', admin: 'админ', sales: 'отдел продаж', trainer: 'тренер' }
+const TABS = [['mine', 'Мне'], ['given', 'Я поставил'], ['done', 'Выполнено']] as const // тренер только получает задачи (0051)
+const digits = (p: string | null) => (p ?? '').replace(/\D/g, '')
+
+// «Задачи» (0051): поручения сотрудникам — от директора (в том числе через ассистента), управляющего, админа, продаж.
+export default function Tasks() {
+  const me = useMe()
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>('mine')
+  const [adding, setAdding] = useState(false)
+  const { data, loading, error, reload } = useLoad(async () => {
+    const tasks = must(
+      await sb
+        .from('tasks')
+        .select('id, title, note, due_at, done_at, source, created_at, assignee_id, author_id, lead:trial_leads(child_name, phone)')
+        .or(`assignee_id.eq.${me.id},author_id.eq.${me.id}`)
+        .order('done_at', { ascending: false, nullsFirst: true })
+        .order('due_at', { ascending: true, nullsFirst: false })
+        .limit(300),
+    ) as unknown as Task[]
+    // имена через staff_names (0052): продажи не видят профиль директора, но «от кого» должно быть видно
+    const ids = [...new Set(tasks.flatMap((t) => [t.author_id, t.assignee_id]))]
+    const people = ids.length ? (must(await sb.rpc('staff_names', { p_ids: ids })) as Person[]) : []
+    return { tasks, names: new Map(people.map((p) => [p.id, p.full_name])) }
+  }, [me.id])
+  const all = data?.tasks ?? []
+  const name = (id: string) => data?.names.get(id) ?? '—'
+  const lists = {
+    mine: all.filter((t) => t.assignee_id === me.id && !t.done_at),
+    given: all.filter((t) => t.author_id === me.id && t.assignee_id !== me.id && !t.done_at),
+    done: all.filter((t) => t.done_at),
+  }
+  const shown = lists[tab]
+  const now = Date.now()
+
+  async function done(t: Task) {
+    if (await act(async () => must(await sb.from('tasks').update({ done_at: new Date().toISOString() }).eq('id', t.id)), 'Задача выполнена')) reload()
+  }
+
+  return (
+    <>
+      <PageHead title="Задачи" sub={lists.mine.length ? `Мне поручено: ${lists.mine.length}` : 'Поручений нет'}>
+        {me.role !== 'trainer' && (
+          <button className="btn" onClick={() => setAdding(true)}>
+            <Icon name="plus" /> Поручить
+          </button>
+        )}
+      </PageHead>
+      <div className="seg" style={{ marginBottom: 12 }}>
+        {TABS.map(([k, label]) => (
+          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+            {label} {lists[k].length ? `· ${lists[k].length}` : ''}
+          </button>
+        ))}
+      </div>
+      <State loading={loading} error={error}>
+        {shown.length === 0 && <Empty text={tab === 'mine' ? 'Вам ничего не поручено' : tab === 'given' ? 'Вы никому не поручали' : 'Выполненных задач нет'} icon="check" />}
+        {shown.map((t) => {
+          const late = !t.done_at && t.due_at && new Date(t.due_at).getTime() < now
+          const d = digits(t.lead?.phone ?? null)
+          return (
+            <section key={t.id} className={'card task-card' + (t.done_at ? ' done' : '')}>
+              <small className="muted">
+                {tab === 'given' ? `кому: ${name(t.assignee_id)}` : `от: ${name(t.author_id)}`}
+                {t.source === 'assistant' && ' · через ассистента'}
+              </small>
+              <b className="task-title">{t.title}</b>
+              {t.note && <div className="muted small">{t.note}</div>}
+              <small className={late ? 'danger-text' : 'muted'}>
+                {[t.lead?.child_name, t.due_at && (late ? 'просрочено: ' : 'срок: ') + fmtDateTime(t.due_at), t.done_at && 'выполнено ' + fmtDateTime(t.done_at)].filter(Boolean).join(' · ')}
+              </small>
+              {!t.done_at && (
+                <div className="rem-actions">
+                  {d.length >= 10 && (
+                    <>
+                      <a className="btn sm" href={`tel:+${d}`}>
+                        Позвонить
+                      </a>{' '}
+                      <a className="btn ghost sm" href={`https://wa.me/${d}`} target="_blank" rel="noreferrer">
+                        WhatsApp
+                      </a>{' '}
+                    </>
+                  )}
+                  <button className="btn ghost sm" onClick={() => done(t)}>
+                    <Icon name="check" size={14} /> Готово
+                  </button>
+                </div>
+              )}
+            </section>
+          )
+        })}
+      </State>
+      {adding && <NewTask onClose={() => setAdding(false)} onDone={() => { setAdding(false); setTab('given'); reload() }} />}
+    </>
+  )
+}
+
+function NewTask({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const me = useMe()
+  const people = useLoad(async () => (must(await sb.from('profiles').select('id, full_name, role').eq('status', 'active').order('full_name')) as Person[]).filter((p) => p.id !== me.id), [])
+  const [f, setF] = useState({ assignee: '', title: '', note: '', due: '' })
+  async function save() {
+    if (!f.assignee || !f.title.trim()) return act(async () => { throw new Error('Выберите, кому поручить, и напишите задачу') })
+    if (
+      await act(
+        async () =>
+          must(await sb.from('tasks').insert({ assignee_id: f.assignee, author_id: me.id, title: f.title.trim(), note: f.note.trim() || null, due_at: fromLocalInput(f.due) })),
+        'Задача поставлена',
+      )
+    )
+      onDone()
+  }
+  return (
+    <Modal
+      title="Поручить задачу"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn ghost" onClick={onClose}>Отмена</button>
+          <button className="btn" onClick={save}>Поручить</button>
+        </>
+      }
+    >
+      <Field label="Кому *">
+        <select value={f.assignee} onChange={(e) => setF({ ...f, assignee: e.target.value })}>
+          <option value="">— выберите сотрудника —</option>
+          {(people.data ?? []).map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.full_name} · {ROLE[p.role] ?? p.role}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Что сделать *">
+        <input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Позвонить маме Даны после пробного" />
+      </Field>
+      <Field label="Срок">
+        <input type="datetime-local" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} />
+      </Field>
+      <Field label="Подробности">
+        <textarea value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
+      </Field>
+    </Modal>
+  )
+}
