@@ -3,6 +3,7 @@ import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Icon, act, fmtDateTime, TZ, Modal } from '../lib/ui'
 import { LeadCard } from './Trials'
+import { TrialForm } from './TrialFill'
 import { Link } from 'react-router-dom'
 
 // «Напоминания» отдела продаж: кому написать сегодня. Сообщение уходит из WhatsApp сотрудника
@@ -148,15 +149,30 @@ export default function Reminders() {
   }, [sales])
   const canMove = (k: Kind) => k === 'booked' || k === 'missed' || k === 'noshow'
   // Следующее дело — первое по важности: задачи, новые заявки, напоминания о пробном, неотмеченные…
-  const nextK = SECTIONS.find((s) => lists[s.k].length)?.k
-  const next = nextK ? lists[nextK][0] : null
+  const [later, setLater] = useState<string[]>([]) // «Позже» — отложить до следующего захода на страницу
+  const queue = SECTIONS.flatMap((s) => lists[s.k].map((l) => ({ k: s.k, l }))).filter((x) => !later.includes(x.k + x.l.id))
+  const nextK = queue[0]?.k
+  const next = queue[0]?.l ?? null
+  const hhmm = (t: string) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: TZ })
+  const nextTime = (k: Kind, l: Lead) => (k === 'task' ? tasks(l)[0]?.due_at : l.trial_at) ? hhmm((k === 'task' ? tasks(l)[0]!.due_at : l.trial_at)!) : null
+  const [adding, setAdding] = useState(false)
 
   // Кнопки строки — одни и те же в списках и в карточке «Следующее дело»
-  const actions = (k: Kind, l: Lead) => {
+  const actions = (k: Kind, l: Lead, big = false) => {
     const d = digits(l.phone)
     return (
       <div className="rem-actions">
-        {d.length >= 10 && (
+        {big && d.length >= 10 && (
+          <>
+            <a className="btn" href={`tel:+${d}`}>
+              <Icon name="phone" /> Позвонить
+            </a>{' '}
+            <a className="btn ghost" href={`https://wa.me/${d}${k === 'task' ? '' : `?text=${encodeURIComponent(TEXT[k](l))}`}`} target="_blank" rel="noreferrer">
+              <Icon name="chat" /> WhatsApp
+            </a>{' '}
+          </>
+        )}
+        {!big && d.length >= 10 && (
           <>
             <a className="btn sm" href={`https://wa.me/${d}${k === 'task' ? '' : `?text=${encodeURIComponent(TEXT[k](l))}`}`} target="_blank" rel="noreferrer">
               WhatsApp
@@ -191,8 +207,23 @@ export default function Reminders() {
                 </button>{' '}
               </>
             )}
+            {big && (k === 'attended' || k === 'thinking') && (
+              <>
+                <button className="btn ghost sm" onClick={() => setOpenId(l.id)}>
+                  Купил абонемент
+                </button>{' '}
+              </>
+            )}
             <button className="btn ghost sm" onClick={() => markSent(l, k as Exclude<Kind, 'task'>)}>
               <Icon name="check" size={14} /> Отправил
+            </button>
+          </>
+        )}
+        {big && (
+          <>
+            {' '}
+            <button className="btn ghost sm" onClick={() => setLater([...later, k + l.id])}>
+              Позже
             </button>
           </>
         )}
@@ -200,10 +231,8 @@ export default function Reminders() {
     )
   }
 
-  return (
-    <>
-      <PageHead title="Напоминания" sub={data ? (total ? isToday ? `Сегодня написать: ${total}` : `Пробных и задач: ${total}` : isToday ? 'На сегодня всё сделано' : `На ${dayLabel(pick)} напоминаний нет`) : undefined} />
-      <div className="toolbar">
+  const toolbar = (
+    <div className="toolbar">
         <button className="btn ghost sm" onClick={() => setPick(shift(pick, -1))} aria-label="Предыдущий день">‹</button>
         <input type="date" value={pick} onChange={(e) => e.target.value && setPick(e.target.value)} aria-label="Дата" style={{ width: 'auto' }} />
         <button className="btn ghost sm" onClick={() => setPick(shift(pick, 1))} aria-label="Следующий день">›</button>
@@ -211,11 +240,16 @@ export default function Reminders() {
         <button className={'btn sm' + (pick === shift(today, 1) ? '' : ' ghost')} onClick={() => setPick(shift(today, 1))}>Завтра</button>
         <span className="muted">{dayLabel(pick)}</span>
       </div>
+  )
+  return (
+    <>
+      <PageHead title={sales ? 'Мой день' : 'Напоминания'} sub={sales ? `${new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ }).replace(/^./, (c) => c.toUpperCase())} · ${me.full_name.split(' ')[0]} · отдел продаж` : data ? (total ? isToday ? `Сегодня написать: ${total}` : `Пробных и задач: ${total}` : isToday ? 'На сегодня всё сделано' : `На ${dayLabel(pick)} напоминаний нет`) : undefined} />
+      {!sales && toolbar}
       <State loading={loading} error={error}>
         {sales && mySales.data != null && (
           <section className="card gz-card">
             <div>
-              <small className="muted">Мои продажи в {MONTH_IN[Number(today.slice(5, 7)) - 1]}</small>
+              <small className="muted">Продажи в {MONTH_IN[Number(today.slice(5, 7)) - 1]}</small>
               <b className="gz-big">
                 {mySales.data.n}
                 {mySales.data.of ? <small className="muted"> из {mySales.data.of} по плану</small> : null}
@@ -226,16 +260,78 @@ export default function Reminders() {
         )}
         {isToday && next && nextK && (
           <section className="next-card">
-            <small className="muted">Следующее дело · {SECTIONS.find((s) => s.k === nextK)!.title.toLowerCase()}</small>
+            <small className="muted">
+              Следующее дело · {nextTime(nextK, next) ?? SECTIONS.find((s) => s.k === nextK)!.title.toLowerCase()}
+            </small>
             <button className="link next-title" onClick={() => setOpenId(next.id)}>
               {nextK === 'task' ? tasks(next)[0]?.text ?? next.child_name : next.child_name}
             </button>
             <small className="muted">
               {[next.child_name !== (tasks(next)[0]?.text ?? next.child_name) && next.child_name, next.parent_name, next.phone, next.branch?.name, next.trial_at && 'пробное ' + fmtDateTime(next.trial_at)].filter(Boolean).join(' · ')}
             </small>
-            {actions(nextK, next)}
+            {actions(nextK, next, true)}
           </section>
         )}
+        {sales && dayList.length > 0 && (
+          <section className="card flush">
+            <div className="board-head">
+              <b>
+                {isToday ? 'Пробные сегодня' : `Пробные · ${dayLabel(pick)}`} <span className="badge">{dayList.length}</span>
+              </b>
+              <small className="muted">
+                {dayList.length - dayCount('wait')} из {dayList.length} отмечено
+              </small>
+            </div>
+            <div className="seg" style={{ margin: '10px 14px' }}>
+              {([['', `Все ${dayList.length}`], ['yes', `Пришли ${dayCount('yes')}`], ['no', `Не пришли ${dayCount('no')}`], ['wait', `Не отмечено ${dayCount('wait')}`]] as const).map(([k, label]) => (
+                <button key={k} className={dayF === k ? 'on' : ''} onClick={() => setDayF(k)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div>
+              {dayShown.map((l) => (
+                <div key={'day' + l.id} className="rem-row day-row">
+                  <b className="day-time">{l.trial_at ? new Date(l.trial_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: TZ }) : '—'}</b>
+                  <div>
+                    <button className="link" onClick={() => setOpenId(l.id)}>
+                      <b>{l.child_name}</b>
+                    </button>
+                    <small className="muted block">{[l.branch?.name, l.parent_name, l.phone].filter(Boolean).join(' · ')}</small>
+                  </div>
+                  <div className="rem-actions">
+                    {came(l) === 'wait' ? (
+                      <>
+                        <button className="btn sm" onClick={() => setResult(l, 'attended')}>
+                          Пришёл
+                        </button>{' '}
+                        <button className="btn ghost sm" onClick={() => setResult(l, 'no_show')}>
+                          Не пришёл
+                        </button>{' '}
+                        <button className="btn ghost sm" onClick={() => setMove(l)}>
+                          <Icon name="calendar" size={14} /> Перенести
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className={'badge ' + (came(l) === 'yes' ? 'ok' : 'bad')}>{CAME_LABEL[l.status]}</span>
+                        {l.status === 'no_show' && (
+                          <>
+                            {' '}
+                            <button className="btn ghost sm" onClick={() => setMove(l)}>
+                              <Icon name="calendar" size={14} /> Перенести
+                            </button>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        {sales && toolbar}
         {total === 0 && <Empty text={isToday ? 'Сегодня некому писать — все пробники в работе' : 'На этот день пробных и задач нет'} icon="check" />}
         {SECTIONS.filter((s) => lists[s.k].length).map((s) => (
           <section key={s.k} className="card flush">
@@ -322,64 +418,18 @@ export default function Reminders() {
             </div>
           </section>
         )}
-        {sales && dayList.length > 0 && (
-          <section className="card flush">
-            <div className="board-head">
-              <b>
-                Пробные за день <span className="badge">{dayList.length}</span>
-              </b>
-              <small className="muted">{dayLabel(pick)} — кто пришёл, кто нет, кого ещё не отметили</small>
-            </div>
-            <div className="seg" style={{ margin: '10px 14px' }}>
-              {([['', `Все ${dayList.length}`], ['yes', `Пришли ${dayCount('yes')}`], ['no', `Не пришли ${dayCount('no')}`], ['wait', `Не отмечено ${dayCount('wait')}`]] as const).map(([k, label]) => (
-                <button key={k} className={dayF === k ? 'on' : ''} onClick={() => setDayF(k)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div>
-              {dayShown.map((l) => (
-                <div key={'day' + l.id} className="rem-row">
-                  <div>
-                    <button className="link" onClick={() => setOpenId(l.id)}>
-                      <b>{l.child_name}</b>
-                    </button>
-                    <small className="muted block">{[l.branch?.name, l.trial_at && fmtDateTime(l.trial_at).slice(-5), l.phone].filter(Boolean).join(' · ')}</small>
-                  </div>
-                  <div className="rem-actions">
-                    {came(l) === 'wait' ? (
-                      <>
-                        <button className="btn sm" onClick={() => setResult(l, 'attended')}>
-                          Пришёл
-                        </button>{' '}
-                        <button className="btn ghost sm" onClick={() => setResult(l, 'no_show')}>
-                          Не пришёл
-                        </button>{' '}
-                        <button className="btn ghost sm" onClick={() => setMove(l)}>
-                          <Icon name="calendar" size={14} /> Перенести
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <span className={'badge ' + (came(l) === 'yes' ? 'ok' : 'bad')}>{CAME_LABEL[l.status]}</span>
-                        {l.status === 'no_show' && (
-                          <>
-                            {' '}
-                            <button className="btn ghost sm" onClick={() => setMove(l)}>
-                              <Icon name="calendar" size={14} /> Перенести
-                            </button>
-                          </>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
       </State>
       {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={() => { reload(); dayTrials.reload() }} />}
+      {sales && (
+        <button className="fab" onClick={() => setAdding(true)} aria-label="Новая заявка на пробное">
+          <Icon name="plus" size={26} />
+        </button>
+      )}
+      {adding && (
+        <Modal title="Новая заявка на пробное" onClose={() => setAdding(false)}>
+          <TrialForm onSaved={() => { setAdding(false); reload(); dayTrials.reload() }} />
+        </Modal>
+      )}
       {move && <MoveTrial lead={move} authorId={me.id} onClose={() => setMove(null)} onDone={() => { setMove(null); reload(); dayTrials.reload() }} />}
     </>
   )

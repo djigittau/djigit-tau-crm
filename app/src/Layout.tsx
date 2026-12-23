@@ -15,7 +15,8 @@ export const MENU: MenuItem[] = [
   { to: '/', label: 'Главная', icon: 'home', roles: OFFICE, group: '' },
   { to: '/profile', label: 'Профиль', icon: 'user', roles: ALL, group: 'me' },
   { to: '/shift', label: 'Смена', icon: 'clock', roles: ['manager', 'admin'], group: 'me' },
-  { to: '/reminders', label: 'Напоминания', icon: 'bell', roles: [...OFFICE, 'sales'], group: 'Продажи' },
+  { to: '/reminders', label: 'Мой день', icon: 'home', roles: ['sales'], group: 'Продажи' },
+  { to: '/reminders', label: 'Напоминания', icon: 'bell', roles: OFFICE, group: 'Продажи' },
   { to: '/trials', label: 'Пробники', icon: 'funnel', roles: [...OFFICE, 'sales'], group: 'Продажи' },
   // 23.12: деньги студии — только директор. Управляющий и админ принимают оплату в карточке ученика.
   { to: '/payments', label: 'Оплаты', icon: 'check', roles: ['director'], group: 'Продажи' },
@@ -119,10 +120,13 @@ export default function Layout() {
   const title = section && section.key !== cur?.to ? section.label : cur?.label ?? ''
   const meItems = items.filter((m) => m.group === 'me')
   // Нижняя панель телефона: первые 4 отдела роли.
-  const bottom = side.slice(0, 4).map((s) => ({ to: s.to, label: s.label === 'Учебный отдел' ? 'Учебный' : s.label, icon: s.icon, n: s.list.reduce((t, m) => t + (cnt[m.to] ?? 0), 0), on: s === section }))
+  // У отдела продаж внизу — сами страницы: «Мой день», «Пробники», «Смена».
+  const bottom = me.role === 'sales'
+    ? items.filter((m) => m.group !== 'me').slice(0, 4).map((m) => ({ to: m.to, label: m.label, icon: m.icon, n: cnt[m.to] ?? 0, on: m === cur }))
+    : side.slice(0, 4).map((s) => ({ to: s.to, label: s.label === 'Учебный отдел' ? 'Учебный' : s.label, icon: s.icon, n: s.list.reduce((t, m) => t + (cnt[m.to] ?? 0), 0), on: s === section }))
 
   return (
-    <div className={'shell' + (mini ? ' mini' : '') + (open ? ' open' : '')}>
+    <div className={'shell role-' + me.role + (mini ? ' mini' : '') + (open ? ' open' : '')}>
       <aside className="side">
         <div className="brand">
           <img src="eagle.png" alt="" />
@@ -175,6 +179,7 @@ export default function Layout() {
           <NavLink to={homeOf(me.role)} className="top-logo" aria-label="DJIGIT TAU — первая страница">
             <img src="eagle.png" alt="" />
             <b>DJIGIT TAU</b>
+            <span>студия кавказского танца</span>
           </NavLink>
           <GlobalSearch />
           <ThemeToggle />
