@@ -511,7 +511,7 @@ button.kpi.tile { border: 1px solid var(--line); }
 .tabs5 a { display: flex; align-items: center; gap: 6px; padding: 12px 12px 10px; color: var(--muted); text-decoration: none; font-size: 14px; white-space: nowrap; border-bottom: 2px solid transparent; }
 .tabs5 a:hover { color: var(--text); }
 .tabs5 a.active { color: var(--gold-hi); border-bottom-color: var(--gold); }
-.tabs5 .nav-cnt { position: static; }
+.shell .tabs5 a .nav-cnt { position: static; }
 .me-wrap { position: relative; }
 button.me { background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 4px; border-radius: 10px; }
 button.me:hover { background: var(--panel-2); }
@@ -756,3 +756,38 @@ body { font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
 /* 23.12 тренер: карточка «Сейчас · занятие» с газырями (Attendance.tsx) */
 .lesson-now { margin-bottom: 12px; }
 .gzrow { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; justify-content: space-between; margin-top: 4px; }
+
+/* ===== 24.12 идеи 1–7 ===== */
+.sum-rows > div { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-top: 1px solid var(--line); font-weight: 600; }
+.sum-rows > div:first-child { border-top: 0; }
+.sum-rows b { font-weight: 800; text-align: right; }
+.sum-rows > div:not(.danger-text) b:not(.danger-text) { color: var(--gold-hi); }
+.next-card.hot { border-color: var(--bad); }
+.all-came { width: 100%; height: 52px; font-size: 17px; justify-content: center; margin-top: 8px; }
+.alert.forgot { display: block; text-decoration: none; font-weight: 700; margin-bottom: 12px; }
+.race { margin: 12px 0; }
+.race h3 { margin: 0; }
+.race-h { display: block; margin: 14px 0 6px; }
+.race-row { display: grid; grid-template-columns: minmax(0, 150px) minmax(40px, 1fr) auto; gap: 10px; align-items: center; padding: 6px 0; }
+.race-row > span { display: flex; align-items: center; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.race-bar { height: 12px; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
+.race-bar i { display: block; height: 100%; border-radius: 6px; background: var(--gold); }
+.gz-lead { flex: none; width: 9px; height: 20px; border-radius: 5px 5px 3px 3px; background: linear-gradient(180deg, #f1dfae 0 26%, transparent 26% 32%, var(--gold) 32%); box-shadow: 0 0 8px rgba(209,164,71,.5); }
+.me { position: relative; }
+.gz-lead.on-ava { position: absolute; left: 30px; top: 2px; transform: rotate(18deg); }
+
+/* Идея 7: крупнее и жирнее, кнопки под палец */
+body { font-size: 15px; font-weight: 500; }
+:root { --muted: #a3a8af; }
+:root[data-theme=light] { --muted: #585d64; }
+.page-head h1, .top h2, .kpi b, .gz-big, .next-title { font-weight: 800; }
+.page-head h1 { font-size: 26px; }
+.kpi b { font-size: 27px; }
+h3, .btn, .tabs5 a, .nav5 a, .board-head b, td b, .rem-row b, .badge, label { font-weight: 700; }
+.small, small { font-size: 13.5px; font-weight: 600; }
+table { font-size: 14.5px; }
+@media (max-width: 700px) {
+  .btn { min-height: 46px; font-size: 15px; }
+  .btn.sm { height: auto; min-height: 42px; padding: 0 14px; font-size: 14px; }
+  .mark { height: 46px; padding: 0 16px; font-size: 15px; font-weight: 700; }
+}

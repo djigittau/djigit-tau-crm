@@ -7,6 +7,8 @@ import HomeToday from './HomeToday'
 import HomeSales from './HomeSales'
 import { monthBounds, thisPeriod, thisMonth, monthName, loadBranches } from '../lib/refs'
 import { Gazyri, loadPlans, type Plan } from './Reminders'
+import MorningBrief from './MorningBrief'
+import WeekRace from './WeekRace'
 import { KPI } from './Trials'
 
 type OpenShift = { id: string; started_at: string; profiles: { full_name: string } | null; branches: { name: string } | null }
@@ -39,7 +41,8 @@ export default function Home() {
 
   return (
     <>
-      <PageHead title={`Здравствуйте, ${me.full_name.split(' ')[0]}`} sub={new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })} />
+      <PageHead title={`Здравствуйте, ${me.full_name.split(' ')[0]}`} sub={new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Almaty' })} />
+      {me.role === 'director' && <MorningBrief />}
       {me.role === 'director' && <StudioPlan />}
       {me.role === 'director' && <MonthMoney students={data?.students} />}
       <HomeToday />
@@ -58,6 +61,7 @@ export default function Home() {
         )}
       </State>
       <HomeSales />
+      {me.role === 'director' && <WeekRace />}
       {data && (
         <section className="card">
           <h3>Сейчас на смене · {data.open.length}</h3>

@@ -4,6 +4,7 @@ import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, fmtMinutes, DateRange } from '../lib/ui'
 import { loadBranches, toLocalInput, fromLocalInput, thisPeriod, rangeBounds } from '../lib/refs'
 import { LONG_SHIFT_H } from '../Layout'
+import ShiftSummary from './ShiftSummary'
 
 type Row = {
   id: string
@@ -29,6 +30,8 @@ export default function Shifts() {
   const [branchF, setBranchF] = useState('')
   const [personF, setPersonF] = useState('')
   const [edit, setEdit] = useState<{ row: Row; start: string; end: string } | null>(null)
+
+  const [sum, setSum] = useState<Row | null>(null) // «Итог смены» — директору
 
   const { data, loading, error, reload } = useLoad(async () => {
     const { t0: from, t1: to } = rangeBounds(period)
@@ -166,6 +169,11 @@ export default function Shifts() {
                         <td>{s.branches?.name ?? '—'}</td>
                         <td>{s.note ?? '—'}</td>
                         <td className="act">
+                          {me.role === 'director' && s.person && (
+                            <button className="btn ghost sm" onClick={() => setSum(s)}>
+                              Итог
+                            </button>
+                          )}
                           {canEdit(s) && (
                             <button className="icon-btn" aria-label="Исправить время" title="Исправить время" onClick={() => setEdit({ row: s, start: toLocal(s.started_at), end: toLocal(s.ended_at) })}>
                               <Icon name="edit" />
@@ -186,6 +194,14 @@ export default function Shifts() {
         )}
       </State>
 
+      {sum && (
+        <Modal title={`Итог смены · ${sum.person!.full_name}`} onClose={() => setSum(null)}>
+          <p className="muted">
+            {fmtDateTime(sum.started_at)} — {sum.ended_at ? fmtDateTime(sum.ended_at) : 'смена идёт'}
+          </p>
+          <ShiftSummary id={sum.profile_id} role={sum.person!.role} from={sum.started_at} to={sum.ended_at ?? new Date().toISOString()} />
+        </Modal>
+      )}
       {edit && (
         <Modal
           title={`Исправить смену · ${edit.row.person?.full_name}`}

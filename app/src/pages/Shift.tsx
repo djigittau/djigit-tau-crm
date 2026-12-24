@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, State, PageHead, Empty, Icon, act, fmtDateTime, fmtMinutes } from '../lib/ui'
+import { useLoad, must, State, PageHead, Empty, Icon, Modal, act, fmtDateTime, fmtMinutes } from '../lib/ui'
 import { LONG_SHIFT_H } from '../Layout'
+import ShiftSummary from './ShiftSummary'
 
 type ShiftRow = {
   id: string
@@ -19,6 +20,7 @@ export default function Shift() {
   const me = useMe()
   const [branch, setBranch] = useState('')
   const [note, setNote] = useState('')
+  const [sum, setSum] = useState<{ from: string; to: string } | null>(null) // итог только что закрытой смены
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30000)
@@ -65,6 +67,7 @@ export default function Shift() {
                   e.preventDefault()
                   if (await act(async () => must(await sb.rpc('end_shift', { p_note: note })), 'Смена завершена')) {
                     setNote('')
+                    setSum({ from: open.started_at, to: new Date().toISOString() })
                     reload()
                   }
                 }}
@@ -141,6 +144,11 @@ export default function Shift() {
           )}
         </section>
       </State>
+      {sum && (
+        <Modal title="Смена закрыта" onClose={() => setSum(null)} footer={<button className="btn" onClick={() => setSum(null)}>Понятно</button>}>
+          <ShiftSummary id={me.id} role={me.role} from={sum.from} to={sum.to} />
+        </Modal>
+      )}
     </>
   )
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { sb } from '../lib/supabase'
+import { sb, normPhone } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Icon, act, fmtDateTime, Modal, Field } from '../lib/ui'
 import { fromLocalInput } from '../lib/refs'
@@ -19,9 +19,9 @@ type Task = {
 type Person = { id: string; full_name: string; role: string }
 const ROLE: Record<string, string> = { director: 'директор', manager: 'управляющий', admin: 'админ', sales: 'отдел продаж', trainer: 'тренер' }
 const TABS = [['mine', 'Мне'], ['given', 'Я поставил'], ['done', 'Выполнено']] as const // тренер только получает задачи (0051)
-const digits = (p: string | null) => (p ?? '').replace(/\D/g, '')
+export const digits = (p: string | null) => normPhone(p ?? '') // к виду 7XXXXXXXXXX: у большинства родителей номер записан с 8, WhatsApp такой не открывает
 // номер клиента, вписанный в задачу без карточки пробника (в «Подробностях»: «Телефон: +7…»)
-const phoneIn = (s: string | null) => digits((s ?? '').match(/\+?\d[\d\s()-]{9,}\d/)?.[0] ?? '')
+export const phoneIn = (s: string | null) => digits((s ?? '').match(/\+?\d[\d\s()-]{9,}\d/)?.[0] ?? '')
 type Lead = { id: string; child_name: string; phone: string | null; branch_id: string | null }
 
 // «Задачи» (0051): поручения сотрудникам — от директора (в том числе через ассистента), управляющего, админа, продаж.
@@ -116,27 +116,28 @@ export default function Tasks() {
   )
 }
 
-function NewTask({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+type Init = { title: string; client: string; student_id: string; branch_id: string }
+export function NewTask({ init, onClose, onDone }: { init?: Init; onClose: () => void; onDone: () => void }) {
   const me = useMe()
   const people = useLoad(async () => must(await sb.rpc('task_assignees')) as Person[], []) // 0053: продажи — только продажам
-  const [client, setClient] = useState('')
+  const [client, setClient] = useState(init?.client ?? '')
   const [lead, setLead] = useState<Lead | null>(null)
   const found = useLoad(async () => {
     const q = client.trim()
-    if (lead || q.length < 3) return [] as Lead[]
+    if (lead || q.length < 3 || q === init?.client) return [] as Lead[]
     const dq = digits(q)
     const r = sb.from('trial_leads').select('id, child_name, phone, branch_id').order('created_at', { ascending: false }).limit(6)
     return must(await (dq.length >= 4 ? r.ilike('phone', `%${dq.slice(-7)}%`) : r.ilike('child_name', `%${q}%`))) as Lead[]
   }, [client, lead])
-  const [f, setF] = useState({ assignee: '', title: '', note: '', due: '' })
+  const [f, setF] = useState({ assignee: '', title: init?.title ?? '', note: '', due: '' })
   async function save() {
     if (!f.assignee || !f.title.trim()) return act(async () => { throw new Error('Выберите, кому поручить, и напишите задачу') })
-    const typed = !lead && digits(client).length >= 10 ? `Телефон: +${digits(client).replace(/^8/, '7')}` : ''
+    const typed = !lead && digits(client).length >= 10 ? `Телефон: +${digits(client)}` : ''
     const note = [typed, f.note.trim()].filter(Boolean).join('\n') || null
     if (
       await act(
         async () =>
-          must(await sb.from('tasks').insert({ assignee_id: f.assignee, author_id: me.id, title: f.title.trim(), note, due_at: fromLocalInput(f.due), trial_lead_id: lead?.id ?? null, branch_id: lead?.branch_id ?? null })),
+          must(await sb.from('tasks').insert({ assignee_id: f.assignee, author_id: me.id, title: f.title.trim(), note, due_at: fromLocalInput(f.due), trial_lead_id: lead?.id ?? null, branch_id: lead?.branch_id ?? init?.branch_id ?? null, student_id: init?.student_id ?? null })),
         'Задача поставлена',
       )
     )

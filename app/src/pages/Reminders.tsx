@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Icon, act, fmtDateTime, TZ, Modal } from '../lib/ui'
 import { LeadCard } from './Trials'
 import { TrialForm } from './TrialFill'
+import { digits as taskDigits, phoneIn } from './Tasks'
+import WeekRace from './WeekRace'
 import { Link } from 'react-router-dom'
 
 // «Напоминания» отдела продаж: кому написать сегодня. Сообщение уходит из WhatsApp сотрудника
@@ -154,11 +156,35 @@ export default function Reminders() {
   const canMove = (k: Kind) => k === 'booked' || k === 'missed' || k === 'noshow'
   // Следующее дело — первое по важности: задачи, новые заявки, напоминания о пробном, неотмеченные…
   const [later, setLater] = useState<string[]>([]) // «Позже» — отложить до следующего захода на страницу
+  // Поручения (0051) — первыми: сначала с ближайшим сроком. За час до срока и после него карточка краснеет.
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => tick((x) => x + 1), 60_000)
+    return () => clearInterval(t)
+  }, [])
+  const orders = useLoad(async () => {
+    if (!sales) return []
+    const rows = must(await sb.from('tasks').select('id, title, note, due_at, author_id, lead:trial_leads(id, child_name, phone)').eq('assignee_id', me.id).is('done_at', null).order('due_at', { ascending: true, nullsFirst: false })) as unknown as Order[]
+    const who = rows.length ? (must(await sb.rpc('staff_names', { p_ids: [...new Set(rows.map((r) => r.author_id))] })) as { id: string; full_name: string }[]) : []
+    return rows.map((r) => ({ ...r, author: who.find((p) => p.id === r.author_id)?.full_name ?? '' }))
+  }, [sales])
+  const order = (orders.data ?? []).find((o) => !later.includes(o.id))
+  const left = order?.due_at ? Math.round((Date.parse(order.due_at) - Date.now()) / 6e4) : null
+  const orderPhone = order ? taskDigits(order.lead?.phone ?? null) || phoneIn(order.note) : ''
+  async function orderDone(id: string) {
+    if (await act(async () => must(await sb.from('tasks').update({ done_at: new Date().toISOString() }).eq('id', id)), 'Поручение выполнено')) orders.reload()
+  }
   const queue = SECTIONS.flatMap((s) => lists[s.k].map((l) => ({ k: s.k, l }))).filter((x) => !later.includes(x.k + x.l.id))
   const nextK = queue[0]?.k
   const next = queue[0]?.l ?? null
   const hhmm = (t: string) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: TZ })
-  const nextTime = (k: Kind, l: Lead) => (k === 'task' ? tasks(l)[0]?.due_at : l.trial_at) ? hhmm((k === 'task' ? tasks(l)[0]!.due_at : l.trial_at)!) : null
+  // сегодня — время; другой день — полная дата, иначе «20:00» читается как дело на сегодня
+  const nextTime = (k: Kind, l: Lead) => {
+    const t = k === 'task' ? tasks(l)[0]?.due_at : l.trial_at
+    if (!t) return null
+    const d = new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: TZ })
+    return day(t) === today ? hhmm(t) : `${k === 'task' ? 'срок был' : 'пробное было'} ${d} в ${hhmm(t)}`
+  }
   const [adding, setAdding] = useState(false)
 
   // Кнопки строки — одни и те же в списках и в карточке «Следующее дело»
@@ -262,7 +288,34 @@ export default function Reminders() {
             {mySales.data.n || mySales.data.of ? <Gazyri n={mySales.data.n} of={mySales.data.of} /> : <small className="muted">Первая продажа заполнит первый газырь</small>}
           </section>
         )}
-        {isToday && next && nextK && (
+        {isToday && order && (
+          <section className={'next-card' + (left != null && left <= 60 ? ' hot' : '')}>
+            <small className={left != null && left <= 60 ? 'danger-text' : 'muted'}>
+              {['Поручение' + (order.author ? `: ${order.author}` : ''), order.due_at && `до ${day(order.due_at) === today ? hhmm(order.due_at) : fmtDateTime(order.due_at)}`, left != null && (left < 0 ? 'просрочено' : left <= 60 && `осталось ${left} мин`)].filter(Boolean).join(' · ')}
+            </small>
+            <b className="next-title">{order.title}</b>
+            {(order.lead || order.note) && <small className="muted">{[order.lead?.child_name, order.note].filter(Boolean).join(' · ')}</small>}
+            <div className="rem-actions">
+              {orderPhone.length >= 10 && (
+                <>
+                  <a className="btn" href={`tel:+${orderPhone}`}>
+                    <Icon name="phone" /> Позвонить
+                  </a>{' '}
+                  <a className="btn ghost" href={`https://wa.me/${orderPhone}`} target="_blank" rel="noreferrer">
+                    <Icon name="chat" /> WhatsApp
+                  </a>{' '}
+                </>
+              )}
+              <button className="btn ghost sm" onClick={() => orderDone(order.id)}>
+                <Icon name="check" size={14} /> Готово
+              </button>{' '}
+              <button className="btn ghost sm" onClick={() => setLater([...later, order.id])}>
+                Позже
+              </button>
+            </div>
+          </section>
+        )}
+        {isToday && !order && next && nextK && (
           <section className="next-card">
             <small className="muted">
               Следующее дело · {nextTime(nextK, next) ?? SECTIONS.find((s) => s.k === nextK)!.title.toLowerCase()}
@@ -422,6 +475,7 @@ export default function Reminders() {
             </div>
           </section>
         )}
+        {sales && <WeekRace />}
       </State>
       {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={() => { reload(); dayTrials.reload() }} />}
       {sales && (
@@ -439,6 +493,7 @@ export default function Reminders() {
   )
 }
 
+type Order = { id: string; title: string; note: string | null; due_at: string | null; author_id: string; author: string; lead: { id: string; child_name: string; phone: string | null } | null }
 const MONTH_IN = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре']
 const MONTH = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь']
 const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']

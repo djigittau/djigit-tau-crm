@@ -5,6 +5,8 @@ import { useMe } from './lib/auth'
 import { money, must, act, useLoad, initials } from './lib/ui'
 import { today, thisMonth } from './lib/refs'
 import { loadPlans } from './pages/Reminders'
+import { loadAbsent } from './pages/Absent'
+import { speak as speakAloud } from './lib/voice'
 
 // Помощник (23.12): золотая кнопка с орлом у директора, управляющего, админа. Без ИИ и без оплаты —
 // готовые вопросы, ответы собираются из базы (права те же: RLS), читаются вслух голосом телефона (Web Speech API).
@@ -118,6 +120,17 @@ const QS: Q[] = [
     },
   },
   {
+    q: 'Кто давно не ходит?',
+    keys: /давно|не ход|перестал/i,
+    roles: ['director', 'manager', 'admin'],
+    run: async () => {
+      const rows = await loadAbsent()
+      const gone = rows.filter((r) => r.last_seen)
+      const none = rows.length - gone.length
+      return { text: `${gone.length ? `Не ходят 14 дней и больше: ${gone.length}. ${gone.slice(0, 5).map((r) => r.full_name).join(', ')}.` : 'Среди тех, кого отмечают, пропавших нет.'}${none ? ` Ещё ${none} без единой отметки, их нужно уточнить у тренеров.` : ''}`, link: ['/absent', 'Открыть список'] }
+    },
+  },
+  {
     q: 'Кто сейчас на смене?',
     keys: /смен/i,
     roles: ['director', 'manager', 'admin'],
@@ -169,19 +182,7 @@ export default function Helper() {
   }, [text, find, picking, staff.data])
 
   const add = (m: Msg) => setMsgs((x) => [...x, m])
-  function speak(t: string) {
-    if (!voice || !('speechSynthesis' in window)) return
-    try {
-      const u = new SpeechSynthesisUtterance(t)
-      u.lang = 'ru-RU'
-      const ru = speechSynthesis.getVoices().find((v) => v.lang?.startsWith('ru'))
-      if (ru) u.voice = ru
-      speechSynthesis.cancel()
-      speechSynthesis.speak(u)
-    } catch {
-      /* голос не поддерживается — остаётся текст */
-    }
-  }
+  const speak = (t: string) => { if (voice) speakAloud(t) }
   const say = (a: Answer) => { add({ who: 'b', ...a }); speak(a.text) }
   async function ask(q: Q, asked = q.q) {
     if (busy) return

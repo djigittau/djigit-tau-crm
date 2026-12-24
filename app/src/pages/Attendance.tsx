@@ -6,6 +6,7 @@ import { useLoad, must, State, PageHead, Empty, Icon, act, TZ } from '../lib/ui'
 import { today } from '../lib/refs'
 import AttendanceTrainers from './AttendanceTrainers'
 import { Gazyri } from './Reminders'
+import WeekRace from './WeekRace'
 
 type Lesson = {
   id: string
@@ -130,7 +131,18 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
   async function mark(student_id: string, status: Status, note?: string | null) {
     const cur = data?.markMap.get(student_id)
     const row = { lesson_id: lesson.id, student_id, status, note: note !== undefined ? note : status === 'present' ? null : cur?.note ?? null }
-    if (await act(async () => must(await sb.from('attendance').upsert(row, { onConflict: 'lesson_id,student_id' })))) reload()
+    if (await act(async () => must(await sb.from('attendance').upsert(row, { onConflict: 'lesson_id,student_id' })))) {
+      reload()
+      window.dispatchEvent(new Event('dt-marked'))
+    }
+  }
+  // «Все пришли»: «был» всем, у кого ещё нет отметки; уже поставленные «не был» не трогаются
+  async function markAll() {
+    const rows = (data?.roster ?? []).filter((s) => !data!.markMap.has(s.id)).map((s) => ({ lesson_id: lesson.id, student_id: s.id, status: 'present', note: null }))
+    if (await act(async () => must(await sb.from('attendance').upsert(rows, { onConflict: 'lesson_id,student_id', ignoreDuplicates: true })), 'Отмечены все. Коснитесь тех, кого нет')) {
+      reload()
+      window.dispatchEvent(new Event('dt-marked'))
+    }
   }
 
   if (lesson.status === 'cancelled')
@@ -160,6 +172,11 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
             </span>
             {data.roster.length > 0 && <Gazyri n={present} of={data.roster.length} />}
           </div>
+          {when !== 'Далее' && marked.length < data.roster.length && (
+            <button className="btn all-came" onClick={markAll}>
+              <Icon name="check" /> Все пришли
+            </button>
+          )}
         </section>
       )}
       {data && (
@@ -259,6 +276,7 @@ function Board({ lesson, day }: { lesson: Lesson; day: string }) {
 export default function Attendance() {
   const [tab, setTab] = useState<'mark' | 'trainers'>('mark')
   const trainer = useMe().role === 'trainer'
+  const [params] = useSearchParams()
   return (
     <>
       <PageHead title={trainer ? 'Занятие' : 'Посещаемость'} sub={trainer ? undefined : tab === 'mark' ? 'Выберите занятие и отметьте каждого ученика' : 'Кто отмечает занятия и как ходят ученики'} />
@@ -271,7 +289,8 @@ export default function Attendance() {
           По тренерам
         </button>
       </div>
-      {tab === 'mark' ? <Mark /> : <AttendanceTrainers />}
+      {tab === 'mark' ? <Mark key={params.get('lesson') ?? ''} /> : <AttendanceTrainers />}
+      {trainer && <WeekRace />}
     </>
   )
 }

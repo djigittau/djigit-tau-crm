@@ -6,6 +6,7 @@ import { ROLE_LABEL, sb, type Role } from './lib/supabase'
 import GlobalSearch from './GlobalSearch'
 import ImportExcel from './pages/ImportExcel'
 import Helper from './Helper'
+import { loadRace, leader, lastMonday } from './pages/WeekRace'
 
 // Меню зависит от роли. Пункты добавляются по мере готовности этапов — неработающих разделов нет.
 export type MenuItem = { to: string; label: string; icon: IconName; roles: Role[]; group: string }
@@ -28,6 +29,7 @@ export const MENU: MenuItem[] = [
   { to: '/attendance', label: 'Посещаемость', icon: 'check', roles: OFFICE, group: 'Учебный отдел' },
   { to: '/attendance', label: 'Занятие', icon: 'check', roles: ['trainer'], group: 'Учебный отдел' },
   { to: '/students', label: 'Ученики', icon: 'users', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
+  { to: '/absent', label: 'Давно не ходят', icon: 'users', roles: OFFICE, group: 'Учебный отдел' }, // 0054
   { to: '/frozen', label: 'Заморозка', icon: 'users', roles: OFFICE, group: 'Учебный отдел' },
   { to: '/groups', label: 'Группы', icon: 'layers', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
   { to: '/schedule', label: 'Расписание', icon: 'calendar', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
@@ -73,6 +75,11 @@ export default function Layout() {
   // Счётчики дел у пунктов меню: необработанные пробники и занятия без отметок за 30 дней. Обновляются при переходах и раз в 2 минуты.
   const [cnt, setCnt] = useState<Record<string, number>>({})
   const [longShift, setLongShift] = useState<string | null>(null)
+  const [forgot, setForgot] = useState<{ id: string; starts_at: string } | null>(null) // тренер: занятие идёт 15+ минут, а отметок нет
+  const [won, setWon] = useState(false) // лидер прошлой недели — золотой газырь на аватарке
+  useEffect(() => {
+    if (me.role === 'sales' || me.role === 'trainer') loadRace(lastMonday()).then((r) => setWon(leader(r, me.role as 'sales' | 'trainer') === me.id)).catch(() => {}) // украшение: без него всё работает
+  }, [me.id, me.role])
   useEffect(() => {
     let off = false
     const load = async () => {
@@ -89,10 +96,13 @@ export default function Layout() {
         next['/tasks'] = count ?? 0
       }
       if (me.role !== 'sales') {
-        let q = sb.from('lessons').select('id, attendance(count)').gte('starts_at', new Date(Date.now() - 30 * 864e5).toISOString()).lt('starts_at', now).neq('status', 'cancelled')
+        let q = sb.from('lessons').select('id, starts_at, attendance(count)').gte('starts_at', new Date(Date.now() - 30 * 864e5).toISOString()).lt('starts_at', now).neq('status', 'cancelled')
         if (me.role === 'trainer') q = q.eq('trainer_id', me.id)
         const { data } = await q
-        next['/attendance'] = ((data ?? []) as { attendance: { count: number }[] }[]).filter((l) => !(l.attendance?.[0]?.count > 0)).length
+        const miss = ((data ?? []) as { id: string; starts_at: string; attendance: { count: number }[] }[]).filter((l) => !(l.attendance?.[0]?.count > 0))
+        next['/attendance'] = miss.length
+        const almaty = (t: string | number) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
+        if (!off) setForgot(me.role === 'trainer' ? miss.find((l) => almaty(l.starts_at) === almaty(Date.now()) && Date.now() - Date.parse(l.starts_at) >= 15 * 6e4) ?? null : null)
       }
       if (me.role !== 'director') {
         const { data } = await sb.from('shifts').select('started_at').eq('profile_id', me.id).is('ended_at', null).limit(1)
@@ -103,9 +113,11 @@ export default function Layout() {
     }
     load()
     const t = setInterval(load, 120_000)
+    window.addEventListener('dt-marked', load) // отметили занятие — напоминание сразу уходит
     return () => {
       off = true
       clearInterval(t)
+      window.removeEventListener('dt-marked', load)
     }
   }, [me.id, me.role, loc.pathname])
   const [meOpen, setMeOpen] = useState(false)
@@ -199,6 +211,7 @@ export default function Layout() {
           <div className="me-wrap">
             <button className="me" onClick={() => setMeOpen(!meOpen)} aria-expanded={meOpen} aria-label="Меню профиля">
               <span className="avatar">{me.photo_url ? <img src={me.photo_url} alt="" /> : initials(me.full_name)}</span>
+              {won && <i className="gz-lead on-ava" role="img" aria-label="Лидер прошлой недели" title="Лидер прошлой недели" />}
               <div>
                 <b>{me.full_name}</b>
                 <small>{ROLE_LABEL[me.role]} ▾</small>
@@ -243,6 +256,11 @@ export default function Layout() {
           </nav>
         )}
         <div className="content">
+          {forgot && (
+            <NavLink to={`/attendance?lesson=${forgot.id}`} className="alert bad forgot">
+              Отметьте занятие в {new Date(forgot.starts_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Almaty' })}: отметок ещё нет
+            </NavLink>
+          )}
           {longShift && loc.pathname !== '/shift' && (
             <NavLink to="/shift" className="alert bad shift-warn">
               Смена открыта с {fmtDateTime(longShift)} — больше {LONG_SHIFT_H} ч. Забыли закрыть? Нажмите, чтобы завершить.
