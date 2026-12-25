@@ -20,10 +20,11 @@ export const MENU: MenuItem[] = [
   { to: '/profile', label: 'Профиль', icon: 'user', roles: ALL, group: 'me' },
   { to: '/shift', label: 'Смена', icon: 'clock', roles: ['manager', 'admin'], group: 'me' },
   { to: '/reminders', label: 'Мой день', icon: 'home', roles: ['sales'], group: 'Продажи' },
+  // 25.12: управляющий и админ вносят оплаты — первой вкладкой. Итоги студии на странице видит только директор.
+  { to: '/payments', label: 'Оплаты', icon: 'check', roles: ['manager', 'admin'], group: 'Продажи' },
   { to: '/reminders', label: 'Напоминания', icon: 'bell', roles: OFFICE, group: 'Продажи' },
   { to: '/trials', label: 'Пробники', icon: 'funnel', roles: [...OFFICE, 'sales'], group: 'Продажи' },
   { to: '/tasks', label: 'Задачи', icon: 'check', roles: ['sales'], group: 'Продажи' },
-  // 23.12: деньги студии — только директор. Управляющий и админ принимают оплату в карточке ученика.
   { to: '/payments', label: 'Оплаты', icon: 'check', roles: ['director'], group: 'Продажи' },
   { to: '/left', label: 'Ушли', icon: 'users', roles: OFFICE, group: 'Продажи' },
   { to: '/attendance', label: 'Посещаемость', icon: 'check', roles: OFFICE, group: 'Учебный отдел' },

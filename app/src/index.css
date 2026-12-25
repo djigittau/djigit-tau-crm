@@ -791,3 +791,12 @@ table { font-size: 14.5px; }
   .btn.sm { height: auto; min-height: 42px; padding: 0 14px; font-size: 14px; }
   .mark { height: 46px; padding: 0 16px; font-size: 15px; font-weight: 700; }
 }
+
+/* 25.12 «Оплаты» на айпаде: «Принять оплату» видна без прокрутки таблицы вбок */
+@media (min-width: 701px) and (max-width: 1300px) {
+  .pays th, .pays td { padding-left: 9px; padding-right: 9px; }
+  .pays td.act .row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .pays td.act .btn { padding: 0 10px; justify-content: center; }
+  .pays td.act { position: sticky; right: 0; background: var(--card-bg); }
+  .pays .contact { margin-left: 0; }
+}

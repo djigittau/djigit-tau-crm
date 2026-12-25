@@ -237,7 +237,8 @@ export default function Payments() {
           <div className="card kpi">
             <span>Долг по абонементам</span>
             <b>
-              {by('debt').length} · {money(by('debt').reduce((t, l) => t + l.due - l.paid, 0))}
+              {by('debt').length}
+              {me.role === 'director' && ' · ' + money(by('debt').reduce((t, l) => t + l.due - l.paid, 0))}
             </b>
             <small className="muted">оплачено не полностью</small>
           </div>
@@ -256,7 +257,7 @@ export default function Payments() {
         <section className="card flush">
           {list.length ? (
             <div className="table-wrap">
-              <table className="auto">
+              <table className="auto pays">
                 <thead>
                   <tr>
                     <th>Ученик</th>
@@ -299,7 +300,6 @@ export default function Payments() {
                       </td>
                       <td className="act" onClick={(e) => e.stopPropagation()}>
                         <div className="row nowrap">
-                          <Contact phone={l.s.parent?.phone} />
                           {tab === 'unpaid' && (
                             <button className="btn sm" onClick={() => setSelling(l)}>
                               Принять оплату
@@ -313,6 +313,7 @@ export default function Payments() {
                               Доплатить
                             </button>
                           )}
+                          <Contact phone={l.s.parent?.phone} />
                         </div>
                       </td>
                     </tr>
