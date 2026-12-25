@@ -8,10 +8,24 @@ import { TrainerPick } from './TrainerPick'
 
 const blank = { parent_name: '', phone: '', child_name: '', child_birth_date: '', branch_id: '', dance: '', group_id: '', trainer_id: '', manager_id: '', trial_at: '', source: 'Instagram', comment: '' }
 
-// Ответственный за пробник — сотрудник отдела продаж. Продажник видит только своих пробников (база, 0025), поэтому у него поле закреплено на нём.
+// Имя ответственного, закрытое RLS (директор без филиалов не виден управляющему и админу), берём через staff_names (0052).
+export async function withManagers<T extends { manager_id: string | null; manager: { full_name: string } | null }>(rows: T[]) {
+  const ids = [...new Set(rows.filter((x) => x.manager_id && !x.manager).map((x) => x.manager_id!))]
+  if (!ids.length) return rows
+  const who = must(await sb.rpc('staff_names', { p_ids: ids })) as { id: string; full_name: string }[]
+  return rows.map((x) => (x.manager ? x : { ...x, manager: who.find((p) => p.id === x.manager_id) ?? null }))
+}
+
+// Ответственный за пробник — сотрудник отдела продаж или директор (25.12). Продажник видит только своих пробников (база, 0025), поэтому у него поле закреплено на нём.
 export function SalesPick({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const me = useMe()
-  const { data } = useLoad(async () => must(await sb.from('profiles').select('id, full_name').eq('role', 'sales').eq('status', 'active').order('full_name')) as { id: string; full_name: string }[], [])
+  const { data } = useLoad(async () => {
+    const sales = must(await sb.from('profiles').select('id, full_name').eq('role', 'sales').eq('status', 'active').order('full_name')) as { id: string; full_name: string }[]
+    if (me.role === 'sales') return sales
+    const all = must(await sb.rpc('task_assignees')) as { id: string; full_name: string; role: string }[] // себя функция не отдаёт
+    const boss = [...(me.role === 'director' ? [me] : []), ...all.filter((p) => p.role === 'director')].filter((p) => p.full_name !== 'Директор') // «Директор» — служебный аккаунт
+    return [...sales, ...boss.map((p) => ({ id: p.id, full_name: `${p.full_name} · директор` }))]
+  }, [me.id, me.role])
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} disabled={me.role === 'sales'}>
       <option value="">— не выбран —</option>
@@ -134,7 +148,7 @@ export function TrialForm({ onSaved }: { onSaved: () => void }) {
       <Field label="Тренер" hint="Тренер увидит пробник у себя в разделе «Пробники»">
         <TrainerPick branch={f.branch_id} group={f.group_id} value={f.trainer_id} onChange={(v) => setF((x) => ({ ...x, trainer_id: v }))} />
       </Field>
-      <Field label="Ответственный (отдел продаж)">
+      <Field label="Ответственный">
         <SalesPick value={f.manager_id} onChange={(v) => setF({ ...f, manager_id: v })} />
       </Field>
       <Field label="Дата и время пробного" hint="Если указать — статус «Записан на пробное»">

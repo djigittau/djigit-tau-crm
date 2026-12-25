@@ -4,7 +4,7 @@ import { sb, normPhone, ROLE_LABEL, type Role } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, State, PageHead, Empty, Modal, Field, Icon, act, fmtDateTime, money, TZ, DateRange } from '../lib/ui'
 import { loadBranches, loadGroups, TRIAL_STATUS, TRIAL_ORDER, toLocalInput, fromLocalInput, METHODS, thisPeriod } from '../lib/refs'
-import { TrialForm, SalesPick } from './TrialFill'
+import { TrialForm, SalesPick, withManagers } from './TrialFill'
 import { TrainerPick } from './TrainerPick'
 import SaleModal from './SaleModal'
 import { range } from './Analytics'
@@ -79,7 +79,7 @@ export default function Trials() {
     if (period === 'prev') q = q.gte('created_at', new Date(monthStart(-1)).toISOString()).lt('created_at', new Date(monthStart()).toISOString())
     else if (period !== 'all') q = q.gte('created_at', R.t0).lt('created_at', R.t1)
     const [leads, branches] = await Promise.all([q.then(must), loadBranches()])
-    return { leads: leads as unknown as Lead[], branches }
+    return { leads: await withManagers(leads as unknown as Lead[]), branches }
   }, [period, R.t0, R.t1])
 
   const leads = (data?.leads ?? []).filter(
@@ -271,7 +271,7 @@ function SalesReport({ leads, stats, bounds, branch, manager }: { leads: Lead[];
       .not('manager_id', 'is', null) // без менеджера — абонементы из импорта таблицы, это не продажи отдела
       .order('created_at')
     if (bounds) q = q.gte('created_at', bounds[0]).lt('created_at', bounds[1])
-    return must(await q) as unknown as RepSale[]
+    return withManagers(must(await q) as unknown as RepSale[])
   }, [bounds?.[0], bounds?.[1]])
   const sales = (data ?? []).filter((x) => (!branch || x.branch_id === branch) && (!manager || x.manager_id === manager))
   const paid = (x: RepSale) => x.payments.reduce((t, p) => t + (p.kind === 'refund' ? -1 : 1) * Number(p.amount), 0)
@@ -632,7 +632,7 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
       sb.from('trial_events').select('id, kind, from_status, to_status, text, due_at, done, created_at, author:profiles!trial_events_author_id_fkey(full_name, role)').eq('trial_lead_id', id).order('created_at', { ascending: false }).then(must),
       loadGroups(),
     ])
-    const l = lead as unknown as Lead
+    const [l] = await withManagers([lead as unknown as Lead])
     setEdit({ status: l.status, refusal_reason: l.refusal_reason ?? '', result: l.result ?? '', trial_at: toLocalInput(l.trial_at), group_id: l.group_id ?? '', trainer_id: l.trainer_id ?? '', manager_id: l.manager_id ?? '' })
     return { lead: l, events: events as unknown as Ev[], groups }
   }, [id])
@@ -812,7 +812,7 @@ export function LeadCard({ id, onClose, onChanged }: { id: string; onClose: () =
         <Field label="Тренер" hint="Тренер увидит пробник у себя в разделе «Пробники»">
           <TrainerPick branch={l.branch_id ?? ''} group={edit.group_id} value={edit.trainer_id} onChange={(v) => setEdit((x) => x && { ...x, trainer_id: v })} />
         </Field>
-        <Field label="Ответственный (отдел продаж)">
+        <Field label="Ответственный">
           <SalesPick value={edit.manager_id} onChange={(v) => setEdit((x) => x && { ...x, manager_id: v })} />
         </Field>
         {edit.status === 'refused' && (
