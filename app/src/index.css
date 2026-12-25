@@ -800,3 +800,36 @@ table { font-size: 14.5px; }
   .pays td.act { position: sticky; right: 0; background: var(--card-bg); }
   .pays .contact { margin-left: 0; }
 }
+
+/* 25.12 «Напоминания» столбиками (TrialColumns) */
+.tc { display: flex; gap: 10px; align-items: flex-start; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 10px; }
+.tc-col { flex: 1 0 206px; min-width: 0; scroll-snap-align: start; background: var(--panel-2); border-radius: 16px; padding: 8px; }
+.tc-col.first { flex: 1.2 0 232px; }
+.tc-col h3 { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0; padding: 6px 6px 10px; font-size: 16px; font-weight: 800; }
+.tc-col h3 span { min-width: 28px; height: 26px; padding: 0 8px; border-radius: 13px; display: grid; place-items: center; background: var(--nav-on); color: var(--gold-hi); font-size: 15px; }
+.tc-col.first h3 span { background: var(--btn-bg); color: var(--btn-text); }
+.tc-card { background: var(--card-bg); border-radius: 13px; padding: 12px; margin-bottom: 8px; }
+.tc-card b { font-size: 16.5px; font-weight: 800; overflow-wrap: anywhere; }
+.tc-card small { display: block; }
+.tc-card .link { text-align: left; }
+.tc-badge { display: table; }
+.tc-when { font-weight: 700; }
+.tc-tel { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--gold-hi); font-weight: 700; font-size: 14.5px; text-decoration: none; overflow-wrap: anywhere; }
+.tc-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.tc-acts > * { min-height: 46px; border: 0; border-radius: 11px; padding: 4px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--panel-2); color: var(--text); font-weight: 700; font-size: 14.5px; line-height: 1.15; text-decoration: none; }
+.tc-acts .tc-main { grid-column: 1 / -1; background: var(--btn-bg); color: var(--btn-text); }
+.tc-acts .tc-wide { grid-column: 1 / -1; }
+.tc-acts .tc-back { background: none; color: var(--gold-hi); }
+.tc-acts .tc-ok { background: color-mix(in srgb, var(--ok) 18%, var(--card-bg)); color: var(--ok); }
+.tc-acts .tc-no { background: color-mix(in srgb, var(--bad) 16%, var(--card-bg)); color: var(--bad); }
+:root[data-theme=light] .tc-ok { color: #23704a; }
+:root[data-theme=light] .tc-no { color: #a83420; }
+.tc-jump { display: none; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; }
+.tc-jump button { flex: none; min-height: 44px; padding: 0 13px; border: 0; border-radius: 12px; background: var(--panel-2); color: var(--text); font-weight: 700; }
+.tc-jump b { color: var(--gold-hi); }
+.tc-more { margin: 26px 0 10px; }
+.tc-undo { position: fixed; left: 12px; right: 12px; bottom: 20px; z-index: 45; max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; border: 1px solid var(--gold); border-radius: 15px; background: var(--panel); box-shadow: 0 14px 40px var(--shadow); font-weight: 700; }
+.tc-undo span { flex: 1; min-width: 0; }
+.tc-undo .link { min-height: 46px; padding: 0 10px; }
+@media (max-width: 1380px) { .tc-jump { display: flex; } }
+@media (max-width: 700px) { .tc-undo { bottom: 96px; } .tc { scroll-snap-type: x mandatory; } .tc-col, .tc-col.first { flex: 0 0 calc(100vw - 62px); } }

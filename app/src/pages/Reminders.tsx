@@ -7,11 +7,12 @@ import { TrialForm } from './TrialFill'
 import { digits as taskDigits, phoneIn } from './Tasks'
 import WeekRace from './WeekRace'
 import { Link } from 'react-router-dom'
+import TrialColumns from './TrialColumns'
 
 // «Напоминания» отдела продаж: кому написать сегодня. Сообщение уходит из WhatsApp сотрудника
 // одним нажатием (готовый текст); «Отправил» пишет отметку в историю пробника.
 type Ev = { id: string; kind: string; text: string | null; done: boolean; due_at: string | null; created_at: string }
-type Lead = {
+export type Lead = {
   id: string
   child_name: string
   parent_name: string | null
@@ -26,7 +27,7 @@ type Lead = {
 type Client = { student_id: string; full_name: string; parent_name: string | null; phone: string | null; branch: string | null; valid_to: string | null; lessons_left: number | null; manager: string | null }
 type Kind = 'task' | 'new' | 'booked' | 'missed' | 'noshow' | 'attended' | 'thinking'
 
-const SENT = 'Отправлено напоминание' // начало текста отметки в истории
+export const SENT = 'Отправлено напоминание' // начало текста отметки в истории
 // итог пробного для блока «Пробные за день»: «думает» и «купил» — тоже пришли
 type Came = 'yes' | 'no' | 'wait'
 const came = (l: { status: string }): Came => (['attended', 'thinking', 'bought'].includes(l.status) ? 'yes' : l.status === 'no_show' ? 'no' : 'wait')
@@ -34,12 +35,12 @@ const CAME_LABEL: Record<string, string> = { attended: 'пришёл', thinking:
 const day = (d: Date | string) => new Date(d).toLocaleDateString('sv-SE', { timeZone: TZ })
 const shift = (d: string, n: number) => new Date(new Date(d + 'T12:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10)
 const dayLabel = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
-const digits = (p: string | null) => (p ?? '').replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7')
+export const digits = (p: string | null) => (p ?? '').replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7')
 const hi = (l: Lead) => (l.parent_name?.trim() ? `Здравствуйте, ${l.parent_name.trim()}!` : 'Здравствуйте!')
 const where = (l: Lead) => (l.branch ? `филиал ${l.branch.name}${l.branch.address ? ` (${l.branch.address})` : ''}` : '')
 
 // Готовые тексты сообщений: имя родителя, ребёнка, дата пробного и филиал подставляются сами.
-const TEXT: Record<Exclude<Kind, 'task'>, (l: Lead) => string> = {
+export const TEXT: Record<Exclude<Kind, 'task'>, (l: Lead) => string> = {
   new: (l) => `${hi(l)} Это студия кавказского танца «Джигит Тау». Вы оставляли заявку на пробное занятие для ${l.child_name}. Подскажите, в какой день вам удобно прийти? Пробный урок бесплатный.`,
   booked: (l) => `${hi(l)} Напоминаем: пробное занятие для ${l.child_name} — ${l.trial_at ? fmtDateTime(l.trial_at) : 'скоро'}${where(l) ? `, ${where(l)}` : ''}. Возьмите удобную одежду и чешки или кроссовки. Ждём вас!`,
   missed: (l) => `${hi(l)} Это «Джигит Тау». Вы были записаны на пробное занятие для ${l.child_name}${l.trial_at ? ` (${fmtDateTime(l.trial_at)})` : ''}. Получилось прийти? Если не смогли — подберём другой удобный день.`,
@@ -112,9 +113,10 @@ export default function Reminders() {
     booked: leads.filter((l) => l.status === 'booked' && l.trial_at && day(l.trial_at) === pick && (!isToday || new Date(l.trial_at).getTime() > Date.now()) && !sentToday(l)).sort(byTrial),
     // остальные разделы — работа на сегодня, на другие даты не показываются
     new: isToday ? leads.filter((l) => l.status === 'new' && day(l.created_at) >= monthStart && !sentToday(l)) : [],
-    missed: isToday ? leads.filter((l) => l.status === 'booked' && l.trial_at && inMonth(l) && new Date(l.trial_at).getTime() <= Date.now() && !sentToday(l)).sort(byTrial) : [],
-    noshow: isToday ? leads.filter((l) => l.status === 'no_show' && inMonth(l) && !sentToday(l)).sort(byTrial) : [],
-    attended: isToday ? leads.filter((l) => l.status === 'attended' && inMonth(l) && !sentToday(l)) : [],
+    // офис: прошедшие пробные — столбиками (TrialColumns)
+    missed: sales && isToday ? leads.filter((l) => l.status === 'booked' && l.trial_at && inMonth(l) && new Date(l.trial_at).getTime() <= Date.now() && !sentToday(l)).sort(byTrial) : [],
+    noshow: sales && isToday ? leads.filter((l) => l.status === 'no_show' && inMonth(l) && !sentToday(l)).sort(byTrial) : [],
+    attended: sales && isToday ? leads.filter((l) => l.status === 'attended' && inMonth(l) && !sentToday(l)) : [],
     thinking: isToday ? leads.filter((l) => l.status === 'thinking' && inMonth(l) && !sentToday(l)) : [],
   }
   const renewShown = isToday ? renew : []
@@ -144,6 +146,8 @@ export default function Reminders() {
 
   // 23.12 «Газыри»: перенос пробного через календарь; мои продажи за месяц (одна продажа — один газырь)
   const [move, setMove] = useState<Lead | null>(null)
+  const [ver, setVer] = useState(0) // столбики перечитать
+  const refresh = () => { reload(); dayTrials.reload(); setVer((v) => v + 1) }
   const mySales = useLoad(async () => {
     if (!sales) return null
     const [{ count, error: e }, plan] = await Promise.all([
@@ -274,6 +278,8 @@ export default function Reminders() {
   return (
     <>
       <PageHead title={sales ? 'Мой день' : 'Напоминания'} sub={sales ? `${new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ }).replace(/^./, (c) => c.toUpperCase())} · ${me.full_name.split(' ')[0]} · отдел продаж` : data ? (total ? isToday ? `Сегодня написать: ${total}` : `Пробных и задач: ${total}` : isToday ? 'На сегодня всё сделано' : `На ${dayLabel(pick)} напоминаний нет`) : undefined} />
+      {!sales && <TrialColumns ver={ver} onOpen={setOpenId} onMove={setMove} onChanged={refresh} />}
+      {!sales && <h3 className="tc-more">Другие напоминания</h3>}
       {!sales && toolbar}
       <State loading={loading} error={error}>
         {sales && mySales.data != null && (
@@ -315,7 +321,7 @@ export default function Reminders() {
             </div>
           </section>
         )}
-        {isToday && !order && next && nextK && (
+        {sales && isToday && !order && next && nextK && (
           <section className="next-card">
             <small className="muted">
               Следующее дело · {nextTime(nextK, next) ?? SECTIONS.find((s) => s.k === nextK)!.title.toLowerCase()}
@@ -389,7 +395,7 @@ export default function Reminders() {
           </section>
         )}
         {sales && toolbar}
-        {total === 0 && <Empty text={isToday ? 'Сегодня некому писать — все пробники в работе' : 'На этот день пробных и задач нет'} icon="check" />}
+        {total === 0 && <Empty text={isToday ? sales ? 'Сегодня некому писать — все пробники в работе' : 'Других напоминаний на сегодня нет' : 'На этот день пробных и задач нет'} icon="check" />}
         {SECTIONS.filter((s) => lists[s.k].length).map((s) => (
           <section key={s.k} className="card flush">
             <div className="board-head">
@@ -477,7 +483,7 @@ export default function Reminders() {
         )}
         {sales && <WeekRace />}
       </State>
-      {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={() => { reload(); dayTrials.reload() }} />}
+      {openId && <LeadCard id={openId} onClose={() => setOpenId(null)} onChanged={refresh} />}
       {sales && (
         <button className="fab" onClick={() => setAdding(true)} aria-label="Новая заявка на пробное">
           <Icon name="plus" size={26} />
@@ -488,7 +494,7 @@ export default function Reminders() {
           <TrialForm onSaved={() => { setAdding(false); reload(); dayTrials.reload() }} />
         </Modal>
       )}
-      {move && <MoveTrial lead={move} authorId={me.id} onClose={() => setMove(null)} onDone={() => { setMove(null); reload(); dayTrials.reload() }} />}
+      {move && <MoveTrial lead={move} authorId={me.id} onClose={() => setMove(null)} onDone={() => { setMove(null); refresh() }} />}
     </>
   )
 }
