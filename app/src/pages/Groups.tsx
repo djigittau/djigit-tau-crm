@@ -162,7 +162,7 @@ export default function Groups() {
       // Тренер не из этого филиала — директор добавляет его в филиал (RLS employee_branches: только директор).
       const inBranch = new Set(data!.trainers.filter((t) => t.branches.includes(draft.branch_id)).map((t) => t.id))
       const add = draft.trainers.filter((t) => !inBranch.has(t))
-      if (add.length && me.role !== 'director') throw new Error('Тренер не работает в этом филиале. Назначить филиал может директор в «Сотрудниках».')
+      if (add.length && me.role !== 'director') throw new Error('Тренер не работает в этом филиале. Сначала добавьте ему филиал: «Персонал» → «Сотрудники».')
       if (add.length) must(await sb.from('employee_branches').upsert(add.map((t) => ({ profile_id: t, branch_id: draft.branch_id })), { onConflict: 'profile_id,branch_id', ignoreDuplicates: true }))
       // тренеры и дни занятий — заменить целиком
       must(await sb.from('group_trainers').delete().eq('group_id', id))

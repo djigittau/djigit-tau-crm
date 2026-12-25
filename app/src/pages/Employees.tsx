@@ -49,6 +49,7 @@ export default function Employees() {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [view, setView] = useState<Row | null>(null)
   const [issued, setIssued] = useState<{ login: string; password: string } | null>(null)
+  const [move, setMove] = useState<{ p: Row; on: string[] } | null>(null) // управляющий и админ: филиалы тренера (0055)
   const [q, setQ] = useState('')
   const [roleF, setRoleF] = useState('')
 
@@ -94,6 +95,22 @@ export default function Employees() {
     }, draft.id ? 'Сотрудник сохранён' : 'Аккаунт создан')
     if (ok) {
       setDraft(null)
+      reload()
+    }
+  }
+
+  async function saveBranches() {
+    if (!move) return
+    const { p, on } = move
+    const gone = p.employee_branches.filter((b) => !on.includes(b.branch_id)).map((b) => b.branch_id)
+    let groups: { name: string }[] = []
+    const read = await act(async () => {
+      if (gone.length) groups = must(await sb.from('groups').select('name, group_trainers!inner(trainer_id)').eq('group_trainers.trainer_id', p.id).eq('status', 'active').in('branch_id', gone)) as { name: string }[]
+    })
+    if (!read) return
+    if (groups.length && !confirm(`В этих филиалах тренер ведёт группы: ${groups.map((g) => g.name).join(', ')}. Группы останутся за ним, смените тренера в «Группах». Продолжить?`)) return
+    if (await act(async () => must(await sb.rpc('set_trainer_branches', { p_trainer: p.id, p_branches: on })), 'Филиалы сохранены')) {
+      setMove(null)
       reload()
     }
   }
@@ -149,7 +166,7 @@ export default function Employees() {
                     <th>Сотрудник</th>
                     <th>Роль</th>
                     <th>Телефон</th>
-                    <th>Филиалы и оклад</th>
+                    <th>{isDirector ? 'Филиалы и оклад' : 'Филиалы'}</th>
                     <th>Статус</th>
                     {isDirector && <th />}
                   </tr>
@@ -181,6 +198,11 @@ export default function Employees() {
                               </div>
                             ))
                           : p.role === 'director' ? 'все' : '—'}
+                        {!isDirector && p.role === 'trainer' && (
+                          <button className="btn ghost sm" style={{ marginTop: 6 }} onClick={() => setMove({ p, on: p.employee_branches.map((b) => b.branch_id) })}>
+                            <Icon name="edit" size={14} /> Изменить
+                          </button>
+                        )}
                       </td>
                       <td>
                         <span className={'badge ' + (p.status === 'active' ? 'ok' : 'bad')}>{STATUS_LABEL[p.status]}</span>
@@ -339,6 +361,33 @@ export default function Employees() {
               </Field>
             )}
           </div>
+        </Modal>
+      )}
+
+      {move && (
+        <Modal
+          title={`Филиалы · ${move.p.full_name}`}
+          onClose={() => setMove(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setMove(null)}>
+                Отмена
+              </button>
+              <button className="btn" onClick={saveBranches} disabled={!move.on.length}>
+                Сохранить
+              </button>
+            </>
+          }
+        >
+          <div className="branch-pick">
+            {data?.branches.map((b) => (
+              <label key={b.id} className="check">
+                <input type="checkbox" checked={move.on.includes(b.id)} onChange={(e) => setMove({ ...move, on: e.target.checked ? [...move.on, b.id] : move.on.filter((x) => x !== b.id) })} />
+                {b.name}
+              </label>
+            ))}
+          </div>
+          {!move.on.length && <p className="danger-text">Оставьте тренеру хотя бы один филиал</p>}
         </Modal>
       )}
 
