@@ -38,7 +38,7 @@ export default function GlobalSearch() {
           ? sb
               .from('students')
               .select('id, full_name, status, branch:branches(name), parent:parents(full_name, phone)')
-              .or([text.length >= 2 && !/^\d+$/.test(text) ? `full_name.ilike.${like}` : '', pIds ? `parent_id.in.(${pIds})` : ''].filter(Boolean).join(',') || 'id.is.null')
+              .or([text.length >= 2 && !/^\d+$/.test(text) ? `full_name.ilike.${like}` : '', pIds ? `parent_id.in.(${pIds})` : '', /^\d{5}$/.test(text) ? `account_no.eq.${text}` : ''].filter(Boolean).join(',') || 'id.is.null')
               .order('full_name')
               .limit(8)
           : Promise.resolve({ data: [] }),

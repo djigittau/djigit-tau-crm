@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { sb, normPhone } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, act, fmtDate, fmtDateTime, money, lessons, initials, tenure, Contact, years } from '../lib/ui'
+import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, act, toast, fmtDate, fmtDateTime, money, lessons, initials, tenure, Contact, years } from '../lib/ui'
 import { uploadPhoto, studentPhotoUrl } from '../lib/photo'
 import { DanceInput } from '../lib/DanceInput'
 import { danceId, loadBranches, loadDances, loadGroups, STUDENT_STATUS, GENDER, METHODS, age, today, thisMonth, monthName } from '../lib/refs'
@@ -11,6 +11,7 @@ import SaleModal from './SaleModal'
 export type StudentRow = Row
 type Row = {
   id: string
+  account_no: number // лицевой счёт для Kaspi, даёт база (0056)
   full_name: string
   birth_date: string | null
   gender: string | null
@@ -126,7 +127,7 @@ export default function Students({ frozen = false, left = false }: { frozen?: bo
     if (f.group && currentGroup(s)?.group_id !== f.group) return false
     if (!q) return true
     const t = [s.full_name, s.parent?.full_name, s.parent?.phone].join(' ').toLowerCase()
-    return t.includes(q.toLowerCase()) || (normPhone(q).length > 3 && normPhone(s.parent?.phone ?? '').includes(normPhone(q)))
+    return t.includes(q.toLowerCase()) || String(s.account_no) === q.trim() || (normPhone(q).length > 3 && normPhone(s.parent?.phone ?? '').includes(normPhone(q)))
   })
 
   return (
@@ -901,6 +902,13 @@ export function StudentInfo({ s, canEdit, showParent, onPhoto, photo = canEdit }
     <>
       <StudentHead s={s} canEdit={photo} onPhoto={onPhoto} />
       <dl className="props">
+        <dt>Лицевой счёт</dt>
+        <dd>
+          <b style={{ fontSize: 18, letterSpacing: '.06em' }}>{s.account_no}</b>{' '}
+          <button className="btn ghost sm" onClick={() => navigator.clipboard.writeText(String(s.account_no)).then(() => toast('Номер скопирован'))}>
+            Скопировать
+          </button>
+        </dd>
         <dt>Статус</dt>
         <dd>{STUDENT_STATUS[s.status]}</dd>
         <dt>Группа</dt>
