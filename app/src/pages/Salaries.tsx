@@ -26,6 +26,7 @@ type Acc = {
   salary_payments: { amount: number }[]
 }
 const STATUS = { draft: 'Черновик', approved: 'Утверждено', paid: 'Выплачено' }
+const ROLE_TABS: [Role | '', string][] = [['', 'Все'], ['trainer', 'Тренеры'], ['admin', 'Администраторы'], ['sales', 'Отдел продаж'], ['manager', 'Управляющие']]
 const badge = (s: Acc['status']) => <span className={'badge ' + (s === 'draft' ? '' : s === 'approved' ? 'gold' : 'ok')}>{STATUS[s]}</span>
 
 // Тренер: свой % от оплат абонементов учеников его групп за месяц (минус возвраты) + бонусы − штрафы.
@@ -37,6 +38,7 @@ export default function Salaries() {
   const [period, setPeriod] = useState(thisPeriod())
   const month = period.from.slice(0, 7) // начисление в базе — за целый месяц
   const [branchF, setBranchF] = useState('')
+  const [roleF, setRoleF] = useState<Role | ''>('')
   const [params, setParams] = useSearchParams()
   const trainerId = params.get('trainer')
   const openTrainer = (pid: string) => setParams({ trainer: pid })
@@ -67,7 +69,7 @@ export default function Salaries() {
     return { acc: acc as unknown as Acc[], branches, staff, pct: Number((pct as { value: unknown } | null)?.value ?? 0) }
   }, [month])
 
-  const list = (data?.acc ?? []).filter((a) => !branchF || a.branch_id === branchF)
+  const list = (data?.acc ?? []).filter((a) => (!branchF || a.branch_id === branchF) && (!roleF || a.person?.role === roleF))
   const paidOf = (a: Acc) => a.salary_payments.reduce((t, p) => t + Number(p.amount), 0)
   const sum = (f: (a: Acc) => number) => list.reduce((t, a) => t + f(a), 0)
   const sumOf = (rows: Acc[], f: (a: Acc) => number) => rows.reduce((t, a) => t + f(a), 0)
@@ -212,7 +214,7 @@ export default function Salaries() {
         <td>
           <span className="block">{nameCell(f)}</span>
           <small className="muted block">
-            {f.person && ROLE_LABEL[f.person.role]} · {rows.map((r) => r.branch?.name).join(', ')}
+            {f.person && ROLE_LABEL[f.person.role]} · {rows.length === data?.branches.length ? 'все филиалы' : rows.map((r) => r.branch?.name).join(', ')}
           </small>
         </td>
         <td className="num">{money(s((a) => Number(a.base_amount)))}</td>
@@ -296,6 +298,13 @@ export default function Salaries() {
             ))}
           </select>
         )}
+      </div>
+      <div className="seg" role="tablist" style={{ marginBottom: 12, maxWidth: '100%', overflowX: 'auto' }}>
+        {ROLE_TABS.map(([r, label]) => (
+          <button key={r} role="tab" aria-selected={roleF === r} className={roleF === r ? 'on' : ''} style={{ whiteSpace: 'nowrap', flex: 'none' }} onClick={() => setRoleF(r)}>
+            {label}
+          </button>
+        ))}
       </div>
       <State loading={loading} error={error}>
         {list.length ? (
