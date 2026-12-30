@@ -11,7 +11,7 @@ const ENTITY: Record<string, string> = {
   profiles: 'Сотрудник', branches: 'Филиал', employee_branches: 'Назначение в филиал', parents: 'Родитель', students: 'Ученик', groups: 'Группа',
   group_trainers: 'Тренер группы', group_members: 'Состав группы', lessons: 'Занятие', attendance: 'Посещаемость', shifts: 'Смена', trial_leads: 'Пробник',
   sales: 'Продажа', payments: 'Платёж', bonuses: 'Бонус', fines: 'Штраф', salary_accruals: 'Начисление зарплаты', salary_payments: 'Выплата зарплаты',
-  expenses: 'Расход', expense_categories: 'Статья расходов', employee_insurance: 'Медстраховка', crm_settings: 'Настройка', accounts: 'Аккаунт',
+  expenses: 'Расход', expense_categories: 'Статья расходов', employee_insurance: 'Медстраховка', crm_settings: 'Настройка', accounts: 'Аккаунт', merch_items: 'Мерч: товар', merch_sales: 'Мерч: продажа',
 }
 const ACTION: Record<string, string> = {
   insert: 'Создание', update: 'Изменение', delete: 'Удаление',
@@ -20,7 +20,7 @@ const ACTION: Record<string, string> = {
 const BAD = new Set(['delete', 'block_account', 'deactivate_account'])
 // 23.12: деньги студии видит только директор — управляющему и админу не показываем зарплаты, бонусы, расходы, страховку и суммы в записях.
 // shortcut: скрыто только в интерфейсе, права в базе (RLS) не менялись — по просьбе заказчика «только интерфейс».
-const MONEY_ENT = new Set(['salary_accruals', 'salary_payments', 'bonuses', 'expenses', 'expense_categories', 'employee_insurance'])
+const MONEY_ENT = new Set(['salary_accruals', 'salary_payments', 'bonuses', 'expenses', 'expense_categories', 'employee_insurance', 'merch_items', 'merch_sales'])
 const MONEY_KEY = /amount|price|discount|salary|total|percent|paid|prepaid|cost|sum|rate/i
 const SKIP = new Set(['updated_at', 'created_at'])
 const PAGE = 100

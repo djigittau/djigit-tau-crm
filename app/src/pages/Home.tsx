@@ -5,7 +5,7 @@ import { useMe } from '../lib/auth'
 import { useLoad, must, fetchAll, State, PageHead, Empty, fmtDateTime, fmtDate, money, DateRange, Modal, Field, act } from '../lib/ui'
 import HomeToday from './HomeToday'
 import HomeSales from './HomeSales'
-import { monthBounds, thisPeriod, thisMonth, monthName, loadBranches } from '../lib/refs'
+import { monthBounds, thisPeriod, thisMonth, monthName, loadBranches, loadMerchPays } from '../lib/refs'
 import { Gazyri, loadPlans, type Plan } from './Reminders'
 import MorningBrief from './MorningBrief'
 import WeekRace from './WeekRace'
@@ -265,15 +265,16 @@ function MonthMoney({ students }: { students?: number }) {
   const { data, loading, error } = useLoad(async () => {
     const from = monthBounds([shift(month, -5), period.from.slice(0, 7)].sort()[0])
     const to = monthBounds(month)
-    const [pays, exps, sal, ins] = await Promise.all([
+    const [pays, exps, sal, ins, merch] = await Promise.all([
       fetchAll((a, b) => sb.from('payments').select('amount, kind, paid_at, branch_id, method').gte('paid_at', from.t0).lt('paid_at', to.t1).order('id').range(a, b)),
       sb.from('expenses').select('amount, spent_on, branch_id, comment, cat:expense_categories(name)').gte('spent_on', from.d0).lt('spent_on', to.d1).then(must),
       // Зарплата — начисление за месяц или, если его ещё нет, расчёт % тренеров (не по дню выплаты).
       sb.rpc('salary_expense', { p_from: from.d0, p_to: to.d1 }).then(must),
       sb.from('employee_insurance').select('amount, paid_on, branch_id, profile:profiles!employee_insurance_profile_id_fkey(full_name)').gte('paid_on', from.d0).lt('paid_on', to.d1).then(must),
+      loadMerchPays(from.t0, to.t1),
     ])
     return {
-      pays: pays as Row[],
+      pays: [...pays, ...merch] as Row[],
       exps: exps as unknown as Row[],
       sal: (sal as { amount: number; period: string }[]).map((x) => ({ amount: x.amount, paid_on: x.period })) as Row[],
       ins: ins as Row[],
@@ -316,7 +317,7 @@ function MonthMoney({ students }: { students?: number }) {
               <i className="dot in" /> Выручка за период
             </span>
             <b>{money(cur.inc)}</b>
-            <small className="muted">оплаты минус возвраты · подробнее ›</small>
+            <small className="muted">оплаты и мерч минус возвраты · подробнее ›</small>
           </Link>
           <Link className="card kpi tile" to={`/money?tab=out&m=${month}`}>
             <span>

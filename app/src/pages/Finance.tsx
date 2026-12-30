@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useLoad, must, fetchAll, State, PageHead, Empty, money, DateRange } from '../lib/ui'
-import { loadBranches, thisPeriod, rangeBounds, withStudio } from '../lib/refs'
+import { loadBranches, loadMerchPays, thisPeriod, rangeBounds, withStudio } from '../lib/refs'
 
 type Line = { branch_id: string | null; amount: number }
 
@@ -11,15 +11,16 @@ export default function Finance() {
   const [period, setPeriod] = useState(thisPeriod())
   const { data, loading, error } = useLoad(async () => {
     const { d0, d1, t0, t1 } = rangeBounds(period)
-    const [pays, exps, sal, ins, branches] = await Promise.all([
+    const [pays, exps, sal, ins, branches, merch] = await Promise.all([
       fetchAll((a, b) => sb.from('payments').select('branch_id, amount, kind, purpose').gte('paid_at', t0).lt('paid_at', t1).order('id').range(a, b)),
       sb.from('expenses').select('branch_id, amount, cat:expense_categories(name)').gte('spent_on', d0).lt('spent_on', d1).then(must),
       sb.rpc('salary_expense', { p_from: d0, p_to: d1 }).then(must),
       sb.from('employee_insurance').select('branch_id, amount').gte('paid_on', d0).lt('paid_on', d1).then(must),
       loadBranches(),
+      loadMerchPays(t0, t1),
     ])
     return {
-      pays: pays as unknown as (Line & { kind: string; purpose: string })[],
+      pays: [...pays, ...merch] as unknown as (Line & { kind: string; purpose: string })[],
       exps: withStudio(exps as unknown as (Line & { cat: { name: string } | null })[], branches).rows,
       sal: sal as Line[],
       ins: ins as Line[],
@@ -38,6 +39,7 @@ export default function Finance() {
     return { income, refunds, expenses, salaries, insurance, profit: income - refunds - expenses - salaries - insurance }
   }
   const all = row()
+  const merch = sum((data?.pays ?? []).filter((p) => p.purpose === 'merch'))
   const byCat = new Map<string, number>()
   for (const e of data?.exps ?? []) byCat.set(e.cat?.name ?? '—', (byCat.get(e.cat?.name ?? '—') ?? 0) + Number(e.amount))
   const empty = all && !all.income && !all.expenses && !all.salaries && !all.insurance && !all.refunds
@@ -55,6 +57,7 @@ export default function Finance() {
               <div className="card kpi">
                 <span>Поступления</span>
                 <b>{money(all.income)}</b>
+                {merch > 0 && <small className="muted">в том числе мерч {money(merch)}</small>}
               </div>
               <div className="card kpi">
                 <span>Расходы всего</span>

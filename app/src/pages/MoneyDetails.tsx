@@ -1,6 +1,6 @@
 import { sb } from '../lib/supabase'
 import { useLoad, must, fetchAll, Empty, money, fmtDate } from '../lib/ui'
-import { METHODS, monthBounds, loadBranches, withStudio } from '../lib/refs'
+import { METHODS, monthBounds, loadBranches, loadMerchPays, withStudio } from '../lib/refs'
 
 // Деньги: выручка, расходы, прибыль за месяц; при выборе второго месяца — сравнение с ним.
 export type Pay = { amount: number; kind: string; paid_at: string; branch_id: string; method: string }
@@ -23,15 +23,16 @@ const INS = 'Медстраховка'
 export async function loadMoney(m0: string, m1: string): Promise<MoneyData> {
   const from = monthBounds(m0)
   const to = monthBounds(m1)
-  const [pays, exps, sal, ins, branches] = await Promise.all([
+  const [pays, exps, sal, ins, branches, merch] = await Promise.all([
     fetchAll((a, b) => sb.from('payments').select('amount, kind, paid_at, branch_id, method').gte('paid_at', from.t0).lt('paid_at', to.t1).order('id').range(a, b)),
     fetchAll((a, b) => sb.from('expenses').select('amount, spent_on, branch_id, comment, cat:expense_categories(name)').gte('spent_on', from.d0).lt('spent_on', to.d1).order('id').range(a, b)),
     sb.rpc('salary_expense', { p_from: from.d0, p_to: to.d1 }).then(must),
     sb.from('employee_insurance').select('amount, paid_on, branch_id, profile:profiles!employee_insurance_profile_id_fkey(full_name)').gte('paid_on', from.d0).lt('paid_on', to.d1).then(must),
     loadBranches(),
+    loadMerchPays(from.t0, to.t1),
   ])
   const st = withStudio(exps as Exp[], branches)
-  return { pays, exps: st.rows, sal, ins, branches: st.branches } as unknown as MoneyData
+  return { pays: [...pays, ...merch], exps: st.rows, sal, ins, branches: st.branches } as unknown as MoneyData
 }
 
 // Суммы месяца: выручка и расходы по статьям, по филиалу или по всем.

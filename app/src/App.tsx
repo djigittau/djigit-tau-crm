@@ -32,6 +32,7 @@ import MyTrials from './pages/MyTrials'
 import { MySalary } from './pages/TrainerSalary'
 import Tasks from './pages/Tasks'
 import Absent from './pages/Absent'
+import Merch from './pages/Merch'
 
 const PAGES: Record<string, () => React.JSX.Element> = {
   '/': Home,
@@ -64,6 +65,7 @@ const PAGES: Record<string, () => React.JSX.Element> = {
   '/my-salary': MySalary,
   '/tasks': Tasks,
   '/absent': Absent,
+  '/merch': Merch,
 }
 
 function Gate() {

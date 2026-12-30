@@ -14,12 +14,12 @@ async function shrink(file: File, max = 640): Promise<Blob> {
   return new Promise((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error('Не удалось обработать фото'))), 'image/jpeg', 0.85))
 }
 
-// staff — публичная ссылка (сохраняется в profiles.photo_url); students — путь в закрытой корзине (students.photo_path).
-export async function uploadPhoto(bucket: 'staff' | 'students', owner: string, file: File) {
+// staff, merch — публичная ссылка (сохраняется в photo_url); students — путь в закрытой корзине (students.photo_path).
+export async function uploadPhoto(bucket: 'staff' | 'students' | 'merch', owner: string, file: File) {
   if (!file.type.startsWith('image/')) throw new Error('Выберите фото')
   const path = `${owner}/${Date.now()}.jpg`
   must(await sb.storage.from(bucket).upload(path, await shrink(file), { contentType: 'image/jpeg' }))
-  return bucket === 'staff' ? sb.storage.from('staff').getPublicUrl(path).data.publicUrl : path
+  return bucket !== 'students' ? sb.storage.from(bucket).getPublicUrl(path).data.publicUrl : path
 }
 
 // Временная ссылка на фото ученика (корзина закрыта, права — как у карточки ученика).

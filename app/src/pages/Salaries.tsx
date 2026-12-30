@@ -162,11 +162,11 @@ export default function Salaries() {
         </td>
         <td className="num">{money(a.base_amount)}</td>
         <td className="num">
-          {a.person?.role === 'trainer' ? (
+          {a.person?.role === 'trainer' || a.percent > 0 ? (
             <>
               {money(a.percent_amount)}
               <small className="muted block">
-                {a.percent}% от {money(a.sales_amount)} · занятий {a.lessons_count}
+                {a.percent}% от {money(a.sales_amount)}{a.person?.role === 'trainer' ? ` · занятий ${a.lessons_count}` : ' · мерч'}
               </small>
             </>
           ) : (
@@ -219,11 +219,11 @@ export default function Salaries() {
         </td>
         <td className="num">{money(s((a) => Number(a.base_amount)))}</td>
         <td className="num">
-          {f.person?.role === 'trainer' ? (
+          {f.person?.role === 'trainer' || f.percent > 0 ? (
             <>
               {money(s((a) => Number(a.percent_amount)))}
               <small className="muted block">
-                продажи {money(s((a) => Number(a.sales_amount)))} · занятий {s((a) => a.lessons_count)}
+                {f.person?.role === 'trainer' ? 'продажи' : `мерч ${f.percent}% от`} {money(s((a) => Number(a.sales_amount)))}{f.person?.role === 'trainer' && ` · занятий ${s((a) => a.lessons_count)}`}
               </small>
             </>
           ) : (
@@ -275,7 +275,7 @@ export default function Salaries() {
         <TrainerSalary id={trainerId} period={period} setPeriod={setPeriod} onBack={() => setParams({})} accruals={accTable} />
       ) : (
       <>
-      <PageHead title="Зарплаты" sub={<>Тренер: % от абонементов + бонусы − штрафы. Остальные: оклад + бонусы − штрафы.{me.role === 'director' && data && <> · по умолчанию <button className="link" onClick={saveDefaultPct}>{data.pct}% тренерам</button></>}</>}>
+      <PageHead title="Зарплаты" sub={<>Тренер: % от абонементов + бонусы − штрафы. Остальные: оклад + бонусы − штрафы, управляющей ещё % с мерча.{me.role === 'director' && data && <> · по умолчанию <button className="link" onClick={saveDefaultPct}>{data.pct}% тренерам</button></>}</>}>
         {boss && (
           <button className="btn ghost" onClick={() => setBonus({ profile: '', branch: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), amount: '', reason: '' })}>
             <Icon name="plus" /> Бонус

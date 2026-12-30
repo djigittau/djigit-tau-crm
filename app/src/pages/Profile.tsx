@@ -187,7 +187,7 @@ function MyPay() {
                 <td>
                   {new Date(a.period + 'T00:00:00').toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })}
                   <small className="muted block">
-                    {me.role === 'trainer' ? `${a.percent}% от абонементов ${money(a.sales_amount)} = ${money(a.percent_amount)}` : `оклад ${money(a.base_amount)}`}
+                    {me.role === 'trainer' ? `${a.percent}% от абонементов ${money(a.sales_amount)} = ${money(a.percent_amount)}` : `оклад ${money(a.base_amount)}${a.percent > 0 ? ` · мерч ${a.percent}% = ${money(a.percent_amount)}` : ''}`}
                     {a.bonus_amount > 0 && ` · бонусы ${money(a.bonus_amount)}`}
                     {a.fine_amount > 0 && ` · штрафы −${money(a.fine_amount)}`}
                   </small>

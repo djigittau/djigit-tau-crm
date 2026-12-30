@@ -26,6 +26,7 @@ export const MENU: MenuItem[] = [
   { to: '/trials', label: 'Пробники', icon: 'funnel', roles: [...OFFICE, 'sales'], group: 'Продажи' },
   { to: '/tasks', label: 'Задачи', icon: 'check', roles: ['sales'], group: 'Продажи' },
   { to: '/payments', label: 'Оплаты', icon: 'check', roles: ['director'], group: 'Продажи' },
+  { to: '/merch', label: 'Мерч', icon: 'layers', roles: ['director', 'manager'], group: 'Продажи' }, // 0057: админу пока не открыт
   { to: '/left', label: 'Ушли', icon: 'users', roles: OFFICE, group: 'Продажи' },
   { to: '/attendance', label: 'Посещаемость', icon: 'check', roles: OFFICE, group: 'Учебный отдел' },
   { to: '/attendance', label: 'Занятие', icon: 'check', roles: ['trainer'], group: 'Учебный отдел' },

@@ -1,5 +1,5 @@
 import { sb } from './supabase'
-import { must } from './ui'
+import { fetchAll, must } from './ui'
 
 // Справочники для форм. RLS сам ограничивает видимые филиалы и людей.
 export type Ref = { id: string; name: string }
@@ -94,4 +94,10 @@ export function monthBounds(m: string) {
   const [y, mo] = m.split('-').map(Number)
   const next = `${mo === 12 ? y + 1 : y}-${String(mo === 12 ? 1 : mo + 1).padStart(2, '0')}`
   return { d0: `${m}-01`, d1: `${next}-01`, t0: new Date(`${m}-01T00:00:00+05:00`).toISOString(), t1: new Date(`${next}-01T00:00:00+05:00`).toISOString() }
+}
+
+// Продажи мерча (0057) в виде оплат — чтобы попадали в выручку «Финансов», «Денег» и главной. Отменённые не считаются.
+export async function loadMerchPays(t0: string, t1: string) {
+  const rows = (await fetchAll((a, b) => sb.from('merch_sales').select('amount, method, sold_at, branch_id').eq('status', 'active').gte('sold_at', t0).lt('sold_at', t1).order('id').range(a, b))) as { amount: number; method: string; sold_at: string; branch_id: string }[]
+  return rows.map((r) => ({ amount: r.amount, method: r.method, branch_id: r.branch_id, paid_at: r.sold_at, kind: 'payment', purpose: 'merch' }))
 }
