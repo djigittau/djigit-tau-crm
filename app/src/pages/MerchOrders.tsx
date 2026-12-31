@@ -11,7 +11,7 @@ export type Order = { id: string; item_id: string; branch_id: string; item_name:
 type State = 'here' | 'stock' | 'ship' | 'need'
 type Form = { key: string; itemKey: string; item: Item | null; kind: string; name: string; branch: string; size: string; qty: number; price: string; cost: string; weight: string; method: string; buyer: string; student: string | null }
 
-// Предзаказ в приехавшей поставке отложен в ней (0061). Остаток достаётся тем, кто заказал раньше, — то же правило, что в ship_merch_orders. Порядок orders: по дате, затем id.
+// Предзаказ в приехавшей поставке отложен в ней (0061). Остаток достаётся тем, кто заказал раньше, — то же правило, что в private.merch_ship_need: новый предзаказ сам встаёт в поставку «Заказано» (0062). Порядок orders: по дате, затем id.
 export function orderState(orders: Order[], items: Item[]): Record<string, State> {
   const used: Record<string, number> = {}
   return Object.fromEntries(
@@ -24,7 +24,7 @@ export function orderState(orders: Order[], items: Item[]): Record<string, State
     }),
   )
 }
-const BADGE: Record<State, [string, string]> = { here: ['ok', 'Приехал, можно выдать'], stock: ['ok', 'Есть в остатке'], ship: ['gold', 'В пути'], need: ['', 'Нужно заказать'] }
+const BADGE: Record<State, [string, string]> = { here: ['ok', 'Приехал, можно выдать'], stock: ['ok', 'Есть в остатке'], ship: ['gold', 'В поставке'], need: ['', 'Нужно заказать'] }
 
 export function MerchOrders({ orders, states, items, branches, branch, boss, pct, start, onStarted, onShipped, toShips, reload }: { orders: Order[]; states: Record<string, State>; items: Item[]; branches: { id: string; name: string }[]; branch: string; boss: boolean; pct: number; start: Item | null; onStarted: () => void; onShipped: () => void; toShips: (id: string) => void; reload: () => void }) {
   const [form, setForm] = useState<Form | null>(null)
@@ -90,10 +90,9 @@ export function MerchOrders({ orders, states, items, branches, branch, boss, pct
     run(async () => must(await sb.rpc('cancel_merch_order', { p_order: o.id })), 'Предзаказ отменён')
   }
   const ship = () => {
-    const day = new Date().toLocaleDateString('ru-RU', { timeZone: 'Asia/Almaty' })
     run(async () => {
-      for (const b of new Set(needs.map((o) => o.branch_id))) must(await sb.rpc('ship_merch_orders', { p_id: crypto.randomUUID(), p_branch: b, p_name: `Предзаказы ${day}` }))
-    }, 'Поставка собрана', onShipped)
+      for (const b of new Set(needs.map((o) => o.branch_id))) must(await sb.rpc('ship_merch_orders', { p_id: crypto.randomUUID(), p_branch: b, p_name: '' }))
+    }, 'Предзаказы в поставке', onShipped)
   }
 
   const q = form?.qty ?? 0
@@ -108,7 +107,7 @@ export function MerchOrders({ orders, states, items, branches, branch, boss, pct
       </button>
       {orders.map((o, n) => {
         const x = all[n]
-        const [cls, text] = BADGE[states[o.id]]
+        const [cls, text] = o.shipment?.status === 'transit' ? ['gold', 'Едет'] : BADGE[states[o.id]]
         return (
           <article key={o.id} className="card merch-order">
             <div>
@@ -148,9 +147,9 @@ export function MerchOrders({ orders, states, items, branches, branch, boss, pct
             {boss && <span className="ship-g">Прибыль <b className={total('profit') < 0 ? 'bad' : ''}>{noCost ? '—' : money(total('profit'))}</b></span>}
           </div>
           {boss && noCost > 0 && <small className="muted">Без себестоимости: {noCost}. Впишите её в карточке товара, тогда посчитается прибыль.</small>}
-          <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || !needs.length} onClick={ship}>
-            {needs.length ? `Собрать поставку: ${needs.reduce((t, o) => t + o.qty, 0)} шт.` : 'Всё уже в поставках или в остатке'}
-          </button>
+          {needs.length > 0 && (
+            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy} onClick={ship}>Добавить в поставку: {needs.reduce((t, o) => t + o.qty, 0)} шт.</button>
+          )}
         </section>
       ) : (
         <section className="card"><Empty text="Предзаказов нет" /></section>

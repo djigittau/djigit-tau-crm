@@ -11,9 +11,9 @@ import { IssueModal, type Order } from './MerchOrders'
 type Line = { id: string; item_id: string | null; kind: string; name: string; size: string; qty: number; w: number; got: number | null }
 type Money = { mode: 'kg' | 'all'; rate: number; other: number; lines: Record<string, { buy?: number | null; price?: number | null }> }
 type Linked = Pick<Order, 'id' | 'item_id' | 'size' | 'qty' | 'price' | 'buyer' | 'item_name' | 'created_at' | 'sale'> & { status: 'waiting' | 'issued' | 'cancelled' }
-export type Ship = { id: string; branch_id: string; name: string; status: 'ordered' | 'transit' | 'arrived'; due: string | null; lines: Line[]; arrived_at: string | null; stocked_at: string | null; orders: Linked[]; branch: { name: string } | null; money: Money | null }
+export type Ship = { id: string; branch_id: string; name: string; status: 'ordered' | 'transit' | 'arrived'; due: string | null; lines: Line[]; arrived_at: string | null; stocked_at: string | null; updated_at: string; orders: Linked[]; branch: { name: string } | null; money: Money | null }
 type Row = { id: string; item_id: string | null; kind: string; name: string; size: string; qty: string; w: string; got: string; buy: string; price: string }
-type Edit = { id: string; isNew: boolean; branch: string; name: string; due: string; status: Ship['status']; recv: boolean; mode: 'kg' | 'all'; rate: string; other: string; rows: Row[] }
+type Edit = { seen: string; id: string; isNew: boolean; branch: string; name: string; due: string; status: Ship['status']; recv: boolean; mode: 'kg' | 'all'; rate: string; other: string; rows: Row[] }
 
 const STEPS = ['Заказано', 'Едет', 'Приехало', 'Раздали']
 const linked = (s: Ship | undefined) => (s?.orders ?? []).filter((o) => o.status !== 'cancelled').sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
@@ -26,7 +26,7 @@ const blank = (): Row => ({ id: crypto.randomUUID(), item_id: null, kind: 'Фу�
 
 function toEdit(s: Ship): Edit {
   return {
-    id: s.id, isNew: false, branch: s.branch_id, name: s.name, due: s.due ?? '', status: s.status, recv: false,
+    seen: s.updated_at, id: s.id, isNew: false, branch: s.branch_id, name: s.name, due: s.due ?? '', status: s.status, recv: false,
     mode: s.money?.mode ?? 'kg', rate: s.money?.rate ? String(s.money.rate) : '', other: s.money?.other ? String(s.money.other) : '',
     rows: s.lines.map((l) => ({ ...l, qty: str(l.qty), w: l.w ? str(l.w) : '', got: str(l.got), buy: str(s.money?.lines[l.id]?.buy), price: str(s.money?.lines[l.id]?.price) })),
   }
@@ -103,7 +103,7 @@ export function MerchShipments({ start, onStarted, ships, items, branches, branc
     }
     return (
       <div className="ship-list">
-        <button className="btn" style={{ justifySelf: 'start' }} onClick={() => open({ id: crypto.randomUUID(), isNew: true, branch: branch || (branches.length === 1 ? branches[0].id : ''), name: '', due: '', status: 'ordered', recv: false, mode: 'kg', rate: '', other: '', rows: [blank()] })}>
+        <button className="btn" style={{ justifySelf: 'start' }} onClick={() => open({ seen: '', id: crypto.randomUUID(), isNew: true, branch: branch || (branches.length === 1 ? branches[0].id : ''), name: '', due: '', status: 'ordered', recv: false, mode: 'kg', rate: '', other: '', rows: [blank()] })}>
           <Icon name="plus" /> Новая поставка
         </button>
         <div className="ship-two">
@@ -161,6 +161,14 @@ export function MerchShipments({ start, onStarted, ships, items, branches, branc
   }
   const save = async (status: string = e.status) => {
     if (!e.name.trim()) throw new Error('Напишите название поставки')
+    // shortcut: между проверкой и записью остаётся доля секунды; если станет мешать — перенести проверку в save_merch_shipment
+    if (!e.isNew && !arrived) {
+      const now = must(await sb.from('merch_shipments').select('updated_at').eq('id', e.id).single()) as { updated_at: string }
+      if (now.updated_at !== e.seen) {
+        reload()
+        throw new Error('Пока вы правили, поставка изменилась (новый или отменённый предзаказ). Откройте её заново')
+      }
+    }
     for (const r of e.rows) if (!r.item_id && !r.name.trim() && r.kind === 'Другое') throw new Error('Напишите, что за товар')
     must(
       await sb.rpc('save_merch_shipment', {
@@ -175,7 +183,11 @@ export function MerchShipments({ start, onStarted, ships, items, branches, branc
     run(async () => {
       await save()
       const { error } = await sb.rpc('receive_merch_shipment', { p_id: e.id, p_got: Object.fromEntries(e.rows.map((r) => [r.id, num(r.got)])) })
-      if (error) throw error
+      if (error) {
+        const now = must(await sb.from('merch_shipments').select('updated_at').eq('id', e.id).single()) as { updated_at: string }
+        setEdit((x) => x && { ...x, seen: now.updated_at, isNew: false })
+        throw error
+      }
       setAgain(e.id)
     }, 'Поставка принята')
   }
@@ -195,7 +207,7 @@ export function MerchShipments({ start, onStarted, ships, items, branches, branc
       <div className="ship-row">
         <button className="btn ghost" onClick={() => (!dirty || confirm('Выйти без сохранения?')) && open(null)}>Все поставки</button>
         <div className="merch-acts">
-          {!e.isNew && !arrived && <button className="btn danger" disabled={busy} onClick={() => confirm(`Убрать поставку «${e.name}»?`) && run(() => save('cancelled'), 'Поставка убрана')}>Убрать</button>}
+          {!e.isNew && !arrived && <button className="btn danger" disabled={busy} onClick={() => confirm(`Убрать поставку «${e.name}»?${lk.length ? ' Предзаказы из неё снова станут «Нужно заказать».' : ''}`) && run(() => save('cancelled'), 'Поставка убрана')}>Убрать</button>}
           {arrived && <button className="btn ghost" disabled={busy} onClick={() => confirm('Вернуть поставку в «Едет»? Лишнее снимется с остатка.') && run(async () => must(await sb.rpc('unreceive_merch_shipment', { p_id: e.id })), 'Поставка снова в пути')}>Вернуть в «Едет»</button>}
           {e.recv ? (
             <button className="btn" disabled={busy} onClick={receive}>Принять поставку</button>

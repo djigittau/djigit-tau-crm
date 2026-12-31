@@ -44,7 +44,7 @@ export default function Merch() {
       loadBranches(),
       sb.from('crm_settings').select('value').eq('key', 'merch_percent').maybeSingle().then(must),
       fetchAll((a, b) => sb.from('merch_orders').select('id, item_id, branch_id, item_name, size, qty, price, buyer, created_at, sale:merch_sales(method), student:students(parent:parents(phone)), shipment:merch_shipments(id, status)').eq('status', 'waiting').order('created_at').order('id').range(a, b)),
-      fetchAll((a, b) => sb.from('merch_shipments').select('id, branch_id, name, status, due, lines, arrived_at, stocked_at, branch:branches(name), orders:merch_orders(id, item_id, size, qty, price, buyer, status, item_name, created_at, sale:merch_sales(method)), money:merch_shipment_money(mode, rate, other, lines)').neq('status', 'cancelled').order('created_at', { ascending: false }).order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('merch_shipments').select('id, branch_id, name, status, due, lines, arrived_at, stocked_at, updated_at, branch:branches(name), orders:merch_orders(id, item_id, size, qty, price, buyer, status, item_name, created_at, sale:merch_sales(method)), money:merch_shipment_money(mode, rate, other, lines)').neq('status', 'cancelled').order('created_at', { ascending: false }).order('id').range(a, b)),
     ])
     return { items: items as unknown as Item[], sales: sales as unknown as Sale[], orders: orders as unknown as Order[], ships: ships as unknown as Ship[], branches, pct: Number((pct as { value: unknown } | null)?.value ?? 0) }
   }, [period.from, period.to])
@@ -68,7 +68,7 @@ export default function Merch() {
   const give = orders.filter((o) => o.shipment?.status === 'arrived').reduce((t, o) => t + o.qty, 0)
   const count = {
     orders: pcs(orders.reduce((t, o) => t + o.qty, 0)),
-    ships: [way || !give ? `${pcs(way)} в пути` : '', give ? `${pcs(give)} раздать` : ''].filter(Boolean).join(', '),
+    ships: [way || !give ? `${pcs(way)} везём` : '', give ? `${pcs(give)} раздать` : ''].filter(Boolean).join(', '),
     items: pcs((data?.items ?? []).filter(inB).reduce((t, i) => t + left(i), 0)),
     sales: pcs(live.reduce((t, s) => t + s.qty, 0)),
     report: boss ? money(sum - (sum * pct) / 100 - cogs) : 'итоги',
