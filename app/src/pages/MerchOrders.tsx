@@ -194,14 +194,16 @@ export function MerchOrders({ orders, states, items, branches, branch, boss, pct
                 <Field label="Название нового товара">
                   <input value={form.name} maxLength={120} placeholder={form.kind === 'Другое' ? 'Например: брелок, папаха' : `${form.kind} с орлом`} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 </Field>
-                <Field label="Филиал">
-                  <select value={form.branch} onChange={(e) => setForm({ ...form, branch: e.target.value })}>
-                    <option value="">Выберите</option>
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>{b.name}</option>
-                    ))}
-                  </select>
-                </Field>
+                {branches.length !== 1 && (
+                  <Field label="Филиал">
+                    <select value={form.branch} onChange={(e) => setForm({ ...form, branch: e.target.value })}>
+                      <option value="">Выберите</option>
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
               </>
             )}
             <Field label="Размер (впишите)">

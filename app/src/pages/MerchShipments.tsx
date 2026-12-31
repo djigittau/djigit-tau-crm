@@ -120,7 +120,7 @@ export function MerchShipments({ period, start, onStarted, ships, items, branche
             <button key={s.id} className="card ship-card" onClick={() => open(toEdit(s))}>
               <div className="ship-row">
                 <b>{s.name}</b>
-                <span className="muted">{branches.length > 1 && `${s.branch?.name} · `}{s.status === 'arrived' ? `приехала ${fmtDate(s.arrived_at)}` : s.due ? `ждём ${fmtDate(s.due)}` : 'дата не указана'}</span>
+                <span className="muted">{!branches.some((b) => branches.length === 1 && b.id === s.branch_id) && `${s.branch?.name} · `}{s.status === 'arrived' ? `приехала ${fmtDate(s.arrived_at)}` : s.due ? `ждём ${fmtDate(s.due)}` : 'дата не указана'}</span>
               </div>
               <Steps now={stepOf(s)} />
               <div className="ship-nums">

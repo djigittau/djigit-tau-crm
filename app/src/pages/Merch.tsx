@@ -38,15 +38,18 @@ export default function Merch() {
 
   const { data, loading, error, reload } = useLoad(async () => {
     const { t0, t1 } = rangeBounds(period)
-    const [items, sales, branches, pct, orders, ships] = await Promise.all([
+    const [items, sales, allBranches, settings, orders, ships] = await Promise.all([
       sb.from('merch_items').select('id, branch_id, kind, name, price, stock, photo_url, weight_g, branch:branches(name), cost:merch_costs(cost)').eq('is_active', true).order('created_at', { ascending: false }).then(must),
       fetchAll((a, b) => sb.from('merch_sales').select('id, item_id, branch_id, item_name, size, qty, amount, method, buyer, sold_at, status, seller:profiles!merch_sales_sold_by_fkey(full_name), branch:branches(name), cost:merch_sale_costs(cost), order:merch_orders(status), item:merch_items(kind, weight_g)').gte('sold_at', t0).lt('sold_at', t1).order('sold_at', { ascending: false }).order('id').range(a, b)),
       loadBranches(),
-      sb.from('crm_settings').select('value').eq('key', 'merch_percent').maybeSingle().then(must),
+      sb.from('crm_settings').select('key, value').in('key', ['merch_percent', 'merch_branch']).then(must),
       fetchAll((a, b) => sb.from('merch_orders').select('id, item_id, branch_id, item_name, size, qty, price, buyer, created_at, sale:merch_sales(method), student:students(parent:parents(phone)), shipment:merch_shipments(id, status)').eq('status', 'waiting').order('created_at').order('id').range(a, b)),
       fetchAll((a, b) => sb.from('merch_shipments').select('id, branch_id, name, status, due, lines, arrived_at, stocked_at, updated_at, branch:branches(name), orders:merch_orders(id, item_id, size, qty, price, buyer, status, item_name, created_at, sale:merch_sales(method)), money:merch_shipment_money(mode, rate, other, lines)').neq('status', 'cancelled').order('created_at', { ascending: false }).order('id').range(a, b)),
     ])
-    return { items: items as unknown as Item[], sales: sales as unknown as Sale[], orders: orders as unknown as Order[], ships: ships as unknown as Ship[], branches, pct: Number((pct as { value: unknown } | null)?.value ?? 0) }
+    const set = Object.fromEntries((settings as { key: string; value: unknown }[]).map((x) => [x.key, x.value]))
+    // Мерч хранится в одном филиале (0063); нет настройки — в любом, как раньше.
+    const branches = set.merch_branch ? allBranches.filter((b) => b.id === set.merch_branch) : allBranches
+    return { items: items as unknown as Item[], sales: sales as unknown as Sale[], orders: orders as unknown as Order[], ships: ships as unknown as Ship[], branches, pct: Number(set.merch_percent ?? 0) }
   }, [period.from, period.to])
 
   const inB = (x: { branch_id: string }) => !branchF || x.branch_id === branchF
@@ -215,7 +218,7 @@ export default function Merch() {
                     <div className="merch-bd">
                       <div>
                         <h3>{i.name}</h3>
-                        {!branchF && <small className="muted">{i.branch?.name}</small>}
+                        {!branchF && (data?.branches.length ?? 0) > 1 && <small className="muted">{i.branch?.name}</small>}
                       </div>
                       <div className="merch-sz">
                         {bySize(i.stock).map(([s, q]) => (
@@ -359,14 +362,16 @@ export default function Merch() {
             <Field label="Вес 1 шт., г">
               <input type="number" inputMode="decimal" min={0} placeholder="0" value={draft.weight} onChange={(e) => setDraft({ ...draft, weight: e.target.value })} />
             </Field>
-            <Field label="Филиал">
-              <select value={draft.branch} disabled={!!draft.id} onChange={(e) => setDraft({ ...draft, branch: e.target.value })}>
-                <option value="">Выберите</option>
-                {data?.branches.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
-              </select>
-            </Field>
+            {data?.branches.length !== 1 && (
+              <Field label="Филиал">
+                <select value={draft.branch} disabled={!!draft.id} onChange={(e) => setDraft({ ...draft, branch: e.target.value })}>
+                  <option value="">Выберите</option>
+                  {data?.branches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
             <Field label="Фото" hint={draft.photo ? 'Фото загружено' : 'Необязательно. Без фото будет рисунок с орлом'}>
               <input
                 type="file"
