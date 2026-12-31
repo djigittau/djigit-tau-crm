@@ -7,15 +7,16 @@ import { Buyer, PayWay, bySize, sized, type Item } from './Merch'
 import { kg } from './MerchShipments'
 
 // Предзаказы (merch_orders, 0058/0060). Себестоимость и вес берутся из товара; себестоимость база отдаёт только директору.
-export type Order = { id: string; item_id: string; branch_id: string; item_name: string; size: string; qty: number; price: number; buyer: string; created_at: string; sale: { method: string } | null; student: { parent: { phone: string } | null } | null; shipment: { status: string } | null }
-type State = 'stock' | 'ship' | 'need'
+export type Order = { id: string; item_id: string; branch_id: string; item_name: string; size: string; qty: number; price: number; buyer: string; created_at: string; sale: { method: string } | null; student: { parent: { phone: string } | null } | null; shipment: { id: string; status: string } | null }
+type State = 'here' | 'stock' | 'ship' | 'need'
 type Form = { key: string; itemKey: string; item: Item | null; kind: string; name: string; branch: string; size: string; qty: number; price: string; cost: string; weight: string; method: string; buyer: string; student: string | null }
 
-// Остаток достаётся тем, кто заказал раньше, — то же правило, что в ship_merch_orders. Порядок orders: по дате, затем id.
+// Предзаказ в приехавшей поставке отложен в ней (0061). Остаток достаётся тем, кто заказал раньше, — то же правило, что в ship_merch_orders. Порядок orders: по дате, затем id.
 export function orderState(orders: Order[], items: Item[]): Record<string, State> {
   const used: Record<string, number> = {}
   return Object.fromEntries(
     orders.map((o) => {
+      if (o.shipment?.status === 'arrived') return [o.id, 'here']
       if (o.shipment && ['ordered', 'transit'].includes(o.shipment.status)) return [o.id, 'ship']
       const k = o.item_id + '|' + o.size
       used[k] = (used[k] ?? 0) + o.qty
@@ -23,11 +24,11 @@ export function orderState(orders: Order[], items: Item[]): Record<string, State
     }),
   )
 }
-const BADGE: Record<State, [string, string]> = { stock: ['ok', 'Есть в остатке'], ship: ['gold', 'В поставке'], need: ['', 'Нужно заказать'] }
+const BADGE: Record<State, [string, string]> = { here: ['ok', 'Приехал, можно выдать'], stock: ['ok', 'Есть в остатке'], ship: ['gold', 'В пути'], need: ['', 'Нужно заказать'] }
 
-export function MerchOrders({ orders, states, items, branches, branch, boss, pct, start, onStarted, onShipped, reload }: { orders: Order[]; states: Record<string, State>; items: Item[]; branches: { id: string; name: string }[]; branch: string; boss: boolean; pct: number; start: Item | null; onStarted: () => void; onShipped: () => void; reload: () => void }) {
+export function MerchOrders({ orders, states, items, branches, branch, boss, pct, start, onStarted, onShipped, toShips, reload }: { orders: Order[]; states: Record<string, State>; items: Item[]; branches: { id: string; name: string }[]; branch: string; boss: boolean; pct: number; start: Item | null; onStarted: () => void; onShipped: () => void; toShips: (id: string) => void; reload: () => void }) {
   const [form, setForm] = useState<Form | null>(null)
-  const [issue, setIssue] = useState<{ o: Order; method: string } | null>(null)
+  const [issue, setIssue] = useState<Order | null>(null)
   const [busy, setBusy] = useState(false)
 
   const fill = (i: Item) => ({ item: i, kind: i.kind, name: i.name, branch: i.branch_id, price: String(i.price), cost: i.cost ? String(i.cost.cost) : '', weight: i.weight_g ? String(i.weight_g) : '' })
@@ -120,7 +121,11 @@ export function MerchOrders({ orders, states, items, branches, branch, boss, pct
             </div>
             <div className="merch-acts">
               <button className="btn ghost sm" disabled={busy} onClick={() => drop(o)}>Отменить</button>
-              <button className="btn sm" disabled={busy || x.have < o.qty} onClick={() => setIssue({ o, method: 'kaspi' })}>Выдать</button>
+              {states[o.id] === 'here' ? (
+                <button className="btn sm" onClick={() => toShips(o.shipment!.id)}>К раздаче</button>
+              ) : (
+                <button className="btn sm" disabled={busy || x.have < o.qty} onClick={() => setIssue(o)}>Выдать</button>
+              )}
             </div>
             <div className="merch-cells">
               <span>Цена<b>{money(x.sum)}</b></span>
@@ -144,7 +149,7 @@ export function MerchOrders({ orders, states, items, branches, branch, boss, pct
           </div>
           {boss && noCost > 0 && <small className="muted">Без себестоимости: {noCost}. Впишите её в карточке товара, тогда посчитается прибыль.</small>}
           <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || !needs.length} onClick={ship}>
-            {needs.length ? `Собрать поставку: ${needs.reduce((t, o) => t + o.qty, 0)} шт.` : 'Всё уже в поставке или в остатке'}
+            {needs.length ? `Собрать поставку: ${needs.reduce((t, o) => t + o.qty, 0)} шт.` : 'Всё уже в поставках или в остатке'}
           </button>
         </section>
       ) : (
@@ -238,36 +243,48 @@ export function MerchOrders({ orders, states, items, branches, branch, boss, pct
         </Modal>
       )}
 
-      {issue && (
-        <Modal
-          title="Выдать предзаказ"
-          onClose={() => setIssue(null)}
-          footer={
-            <>
-              <button className="btn ghost" onClick={() => setIssue(null)}>Отмена</button>
-              <button className="btn" disabled={busy} onClick={() => run(async () => must(await sb.rpc('issue_merch_order', { p_order: issue.o.id, p_method: issue.o.sale ? null : issue.method })), `Выдано: ${issue.o.buyer}`, () => setIssue(null))}>Выдать</button>
-            </>
-          }
-        >
-          <div className="merch-who" style={{ marginBottom: 14 }}>
-            <span>
-              <b>{issue.o.item_name}{issue.o.size && `, ${issue.o.size}`}{issue.o.qty > 1 && ` × ${issue.o.qty}`}</b>
-              <small className="muted block">{issue.o.buyer}</small>
-            </span>
-          </div>
-          {issue.o.sale ? (
-            <p style={{ margin: 0 }}>Уже оплачен: {METHODS[issue.o.sale.method]}</p>
-          ) : (
-            <>
-              <PayWay value={issue.method} onChange={(method) => setIssue({ ...issue, method })} />
-              <div className="merch-tot">
-                <span>К оплате</span>
-                <b>{money(issue.o.price * issue.o.qty)}</b>
-              </div>
-            </>
-          )}
-        </Modal>
-      )}
+      {issue && <IssueModal o={issue} onClose={() => setIssue(null)} onDone={() => { setIssue(null); reload() }} />}
     </div>
+  )
+}
+
+// Выдача: из остатка или из приехавшей поставки — решает база (issue_merch_order).
+export function IssueModal({ o, onClose, onDone }: { o: Pick<Order, 'id' | 'item_name' | 'size' | 'qty' | 'price' | 'buyer' | 'sale'>; onClose: () => void; onDone: () => void }) {
+  const [method, setMethod] = useState('kaspi')
+  const [busy, setBusy] = useState(false)
+  async function give() {
+    setBusy(true)
+    const ok = await act(async () => must(await sb.rpc('issue_merch_order', { p_order: o.id, p_method: o.sale ? null : method })), `Выдано: ${o.buyer}`).finally(() => setBusy(false))
+    if (ok) onDone()
+  }
+  return (
+    <Modal
+      title="Выдать предзаказ"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn ghost" onClick={onClose}>Отмена</button>
+          <button className="btn" disabled={busy} onClick={give}>Выдать</button>
+        </>
+      }
+    >
+      <div className="merch-who" style={{ marginBottom: 14 }}>
+        <span>
+          <b>{o.item_name}{o.size && `, ${o.size}`}{o.qty > 1 && ` × ${o.qty}`}</b>
+          <small className="muted block">{o.buyer}</small>
+        </span>
+      </div>
+      {o.sale ? (
+        <p style={{ margin: 0 }}>Уже оплачен: {METHODS[o.sale.method]}</p>
+      ) : (
+        <>
+          <PayWay value={method} onChange={setMethod} />
+          <div className="merch-tot">
+            <span>К оплате</span>
+            <b>{money(o.price * o.qty)}</b>
+          </div>
+        </>
+      )}
+    </Modal>
   )
 }

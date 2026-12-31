@@ -91,7 +91,7 @@ export function MerchReport({ items, orders, ships, sales, period, boss, pct }: 
         ))}
       </div>
       {boss && <section className="card ship-row"><span>В остатке лежит товара по себестоимости</span><b>{money(all.value)}</b></section>}
-      <small className="muted">Предзаказ, «едет» и остаток — на сейчас. Приехало, вес и продажи — за выбранные даты. Оплаченный предзаказ считается продажей в день оплаты.</small>
+      <small className="muted">Предзаказ, «едет» и остаток — на сейчас. Приехало, вес и продажи — за выбранные даты. Товар, который ещё раздают из поставки, в остаток не входит. Оплаченный предзаказ считается продажей в день оплаты.</small>
     </div>
   )
 }

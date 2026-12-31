@@ -1,19 +1,25 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { sb } from '../lib/supabase'
 import { must, act, Empty, Field, Icon, money, fmtDate } from '../lib/ui'
 import { MERCH_KINDS, MerchPic } from './MerchPic'
 import { sized, type Item } from './Merch'
+import { IssueModal, type Order } from './MerchOrders'
 
-// Поставки мерча (0059): Заказано → Едет → Приехало. Состав и вес видят оба, деньги (merch_shipment_money) — только директор.
+// Поставки мерча (0059, 0061): Заказано → Едет → Приехало → Раздали. Приехавшее лежит в поставке, предзаказы в ней отложены;
+// когда розданы все (или по кнопке) — лишнее уходит в остаток (stocked_at). Состав и вес видят оба, деньги (merch_shipment_money) — только директор.
 // Итоги считаются здесь для показа; себестоимость товара после приёмки считает база по той же формуле (private.merch_apply_costs).
 type Line = { id: string; item_id: string | null; kind: string; name: string; size: string; qty: number; w: number; got: number | null }
 type Money = { mode: 'kg' | 'all'; rate: number; other: number; lines: Record<string, { buy?: number | null; price?: number | null }> }
-export type Ship = { id: string; branch_id: string; name: string; status: 'ordered' | 'transit' | 'arrived'; due: string | null; lines: Line[]; arrived_at: string | null; branch: { name: string } | null; money: Money | null }
+type Linked = Pick<Order, 'id' | 'item_id' | 'size' | 'qty' | 'price' | 'buyer' | 'item_name' | 'created_at' | 'sale'> & { status: 'waiting' | 'issued' | 'cancelled' }
+export type Ship = { id: string; branch_id: string; name: string; status: 'ordered' | 'transit' | 'arrived'; due: string | null; lines: Line[]; arrived_at: string | null; stocked_at: string | null; orders: Linked[]; branch: { name: string } | null; money: Money | null }
 type Row = { id: string; item_id: string | null; kind: string; name: string; size: string; qty: string; w: string; got: string; buy: string; price: string }
 type Edit = { id: string; isNew: boolean; branch: string; name: string; due: string; status: Ship['status']; recv: boolean; mode: 'kg' | 'all'; rate: string; other: string; rows: Row[] }
 
-const STEPS = ['Заказано', 'Едет', 'Приехало']
-const stepOf = (s: Ship['status']) => ['ordered', 'transit', 'arrived'].indexOf(s)
+const STEPS = ['Заказано', 'Едет', 'Приехало', 'Раздали']
+const linked = (s: Ship | undefined) => (s?.orders ?? []).filter((o) => o.status !== 'cancelled').sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+const waiting = (s: Ship | undefined) => linked(s).filter((o) => o.status === 'waiting')
+const pcs = (list: Linked[]) => list.reduce((t, o) => t + o.qty, 0)
+const stepOf = (s: Ship) => (s.status === 'arrived' && s.stocked_at && !waiting(s).length ? 3 : ['ordered', 'transit', 'arrived'].indexOf(s.status))
 export const kg = (g: number) => (g / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' кг'
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 const blank = (): Row => ({ id: crypto.randomUUID(), item_id: null, kind: 'Футболка', name: '', size: '', qty: '', w: '', got: '', buy: '', price: '' })
@@ -49,8 +55,8 @@ function calc(e: Edit, items: Item[], pct: number) {
 const Steps = ({ now, onPick }: { now: number; onPick?: (i: number) => void }) => (
   <div className="ship-steps">
     {STEPS.map((t, i) => {
-      const cls = i < now || now === 2 ? 'done' : i === now ? 'on' : ''
-      return onPick ? (
+      const cls = i < now || now === 3 ? 'done' : i === now ? 'on' : ''
+      return onPick && i < 3 ? (
         <button key={t} type="button" className={cls} aria-pressed={i === now} onClick={() => onPick(i)}><i />{t}</button>
       ) : (
         <span key={t} className={cls}><i />{t}</span>
@@ -59,15 +65,25 @@ const Steps = ({ now, onPick }: { now: number; onPick?: (i: number) => void }) =
   </div>
 )
 
-export function MerchShipments({ ships, items, branches, branch, boss, pct, reload }: { ships: Ship[]; items: Item[]; branches: { id: string; name: string }[]; branch: string; boss: boolean; pct: number; reload: () => void }) {
+export function MerchShipments({ start, onStarted, ships, items, branches, branch, boss, pct, reload }: { start: string; onStarted: () => void; ships: Ship[]; items: Item[]; branches: { id: string; name: string }[]; branch: string; boss: boolean; pct: number; reload: () => void }) {
   const [edit, setEdit] = useState<Edit | null>(null)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [again, setAgain] = useState(start) // открыть на раздаче: после приёмки или по кнопке «К раздаче»
+  const [issue, setIssue] = useState<Linked | null>(null)
   const open = (e: Edit | null) => {
     setEdit(e)
     setDirty(false)
     scrollTo(0, 0)
   }
+
+  useEffect(() => {
+    const s = ships.find((x) => x.id === again && x.status === 'arrived')
+    if (!s) return
+    setAgain('')
+    onStarted()
+    open(toEdit(s))
+  }, [ships, again])
 
   if (!edit) {
     const box = (title: string, list: Ship[]) => {
@@ -102,10 +118,11 @@ export function MerchShipments({ ships, items, branches, branch, boss, pct, relo
                 <b>{s.name}</b>
                 <span className="muted">{branches.length > 1 && `${s.branch?.name} · `}{s.status === 'arrived' ? `приехала ${fmtDate(s.arrived_at)}` : s.due ? `ждём ${fmtDate(s.due)}` : 'дата не указана'}</span>
               </div>
-              <Steps now={stepOf(s.status)} />
+              <Steps now={stepOf(s)} />
               <div className="ship-nums">
                 <span>Штук <b>{c.cnt}</b></span>
                 <span>Вес <b>{kg(c.weight)}</b></span>
+                {s.status === 'arrived' && waiting(s).length > 0 && <span>Раздать <b>{pcs(waiting(s))}</b></span>}
                 {boss && <span>Затраты <b>{money(c.spent)}</b></span>}
                 {boss && <span className="ship-g">Прибыль <b className={(c.profit ?? 0) < 0 ? 'bad' : ''}>{c.profit === null ? '—' : money(c.profit)}</b></span>}
               </div>
@@ -120,6 +137,12 @@ export function MerchShipments({ ships, items, branches, branch, boss, pct, relo
   const e = edit
   const arrived = e.status === 'arrived'
   const c = calc(e, items, pct)
+  const ship = ships.find((s) => s.id === e.id)
+  const lk = linked(ship)
+  const wait = waiting(ship)
+  const forLine = (r: Row) => lk.filter((o) => o.item_id === r.item_id && o.size === r.size.trim())
+  const groups = [...new Map(e.rows.map((r) => [r.item_id + '|' + r.size, r])).values()]
+  const free = groups.reduce((t, r) => t + e.rows.filter((x) => x.item_id === r.item_id && x.size === r.size).reduce((n, x) => n + (Number(x.got) || 0), 0) - pcs(forLine(r)), 0)
   const own = items.filter((i) => i.branch_id === e.branch)
   const set = (p: Partial<Edit>) => {
     setEdit({ ...e, ...p })
@@ -148,12 +171,13 @@ export function MerchShipments({ ships, items, branches, branch, boss, pct, relo
     )
   }
   const receive = () => {
-    if (!confirm(`Принять ${c.cnt} шт. на склад? Остатки товаров увеличатся.`)) return
+    if (!confirm(`Принять ${c.cnt} шт.? Потом раздадите предзаказы, лишнее само уйдёт в остаток.`)) return
     run(async () => {
       await save()
       const { error } = await sb.rpc('receive_merch_shipment', { p_id: e.id, p_got: Object.fromEntries(e.rows.map((r) => [r.id, num(r.got)])) })
       if (error) throw error
-    }, 'Товар на складе, остатки обновлены')
+      setAgain(e.id)
+    }, 'Поставка принята')
   }
   const pick = (i: number) => {
     if (i === 2) set({ recv: true, rows: e.rows.map((r) => ({ ...r, got: r.got || r.qty })) })
@@ -172,9 +196,9 @@ export function MerchShipments({ ships, items, branches, branch, boss, pct, relo
         <button className="btn ghost" onClick={() => (!dirty || confirm('Выйти без сохранения?')) && open(null)}>Все поставки</button>
         <div className="merch-acts">
           {!e.isNew && !arrived && <button className="btn danger" disabled={busy} onClick={() => confirm(`Убрать поставку «${e.name}»?`) && run(() => save('cancelled'), 'Поставка убрана')}>Убрать</button>}
-          {arrived && <button className="btn ghost" disabled={busy} onClick={() => confirm('Вернуть поставку в «Едет»? Товар снимется с остатков.') && run(async () => must(await sb.rpc('unreceive_merch_shipment', { p_id: e.id })), 'Поставка снова в пути')}>Вернуть в «Едет»</button>}
+          {arrived && <button className="btn ghost" disabled={busy} onClick={() => confirm('Вернуть поставку в «Едет»? Лишнее снимется с остатка.') && run(async () => must(await sb.rpc('unreceive_merch_shipment', { p_id: e.id })), 'Поставка снова в пути')}>Вернуть в «Едет»</button>}
           {e.recv ? (
-            <button className="btn" disabled={busy} onClick={receive}>Принять на склад</button>
+            <button className="btn" disabled={busy} onClick={receive}>Принять поставку</button>
           ) : (
             <button className="btn" disabled={busy} onClick={() => run(() => save(), 'Сохранено')}>Сохранить</button>
           )}
@@ -200,12 +224,42 @@ export function MerchShipments({ ships, items, branches, branch, boss, pct, relo
             </Field>
           )}
         </div>
-        <Steps now={e.recv ? 2 : stepOf(e.status)} onPick={arrived ? undefined : pick} />
-        {e.recv && <p className="muted small" style={{ margin: '10px 0 0' }}>Впишите, сколько приехало на самом деле, и нажмите «Принять на склад».</p>}
+        <Steps now={e.recv ? 2 : arrived && ship ? stepOf(ship) : ['ordered', 'transit', 'arrived'].indexOf(e.status)} onPick={arrived ? undefined : pick} />
+        {e.recv && <p className="muted small" style={{ margin: '10px 0 0' }}>Впишите, сколько приехало на самом деле, и нажмите «Принять поставку».</p>}
       </section>
 
+      {arrived && ship && (
+        <section className="card ship-give">
+          <h3>Раздать по предзаказам</h3>
+          {lk.map((o) => (
+            <div key={o.id} className={'ship-order' + (o.status === 'issued' ? ' off' : '')}>
+              <span>
+                <b>{o.buyer}</b>
+                <small className="muted block">{o.item_name}{o.size && `, ${o.size}`}{o.qty > 1 && ` × ${o.qty}`} · {o.sale ? 'оплачен' : `оплата при выдаче, ${money(o.price * o.qty)}`}</small>
+              </span>
+              {o.status === 'issued' ? <span className="badge ok">Выдан</span> : <button className="btn sm" onClick={() => setIssue(o)}>Выдать</button>}
+            </div>
+          ))}
+          <div className="merch-who">
+            <span>
+              {ship.stocked_at
+                ? <>{wait.length ? <>Ждут выдачи: <b>{pcs(wait)} шт.</b>, они отложены. </> : lk.length ? 'Все предзаказы розданы. ' : 'Предзаказов в этой поставке не было. '}В остаток ушло: <b>{free} шт.</b></>
+                : <>Осталось раздать: <b>{pcs(wait)} шт.</b> Потом лишнее само уйдёт в остаток: <b>{free} шт.</b></>}
+            </span>
+            {!ship.stocked_at && free > 0 && (
+              <button className="btn ghost sm" disabled={busy} onClick={async () => {
+                setBusy(true)
+                const ok = await act(async () => must(await sb.rpc('stock_merch_shipment', { p_id: e.id })), 'Лишнее в остатке, предзаказы отложены').finally(() => setBusy(false))
+                if (ok) reload()
+              }}>Перенести лишнее сейчас</button>
+            )}
+          </div>
+        </section>
+      )}
+      {issue && <IssueModal o={issue} onClose={() => setIssue(null)} onDone={() => { setIssue(null); reload() }} />}
+
       <section className="card">
-        <h3>Что везём</h3>
+        <h3>{arrived ? 'Что приехало' : 'Что везём'}</h3>
         {e.rows.map((r, i) => {
           const k = c.rows[i]
           return (
@@ -260,6 +314,7 @@ export function MerchShipments({ ships, items, branches, branch, boss, pct, relo
               )}
               <div className="ship-nums">
                 <span>Вес <b>{kg(k.weight)}</b></span>
+                {!arrived && pcs(forLine(r)) > 0 && <span>По предзаказам <b>{pcs(forLine(r))}</b>, лишних <b>{Math.max(0, k.cnt - pcs(forLine(r)))}</b></span>}
                 {k.miss > 0 && <span className="ship-bad">Не хватает <b>{k.miss} шт.</b></span>}
                 {k.miss < 0 && <span>Лишних <b>{-k.miss} шт.</b></span>}
                 {boss && k.one !== null && <span>Себестоимость 1 шт. <b>{money(k.one)}</b></span>}
