@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { sb } from '../lib/supabase'
+import { sb, errText } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, act, toast, money, fmtDateTime, DateRange } from '../lib/ui'
 import { loadBranches, METHODS, rangeBounds, thisPeriod } from '../lib/refs'
@@ -10,12 +10,12 @@ import { MERCH_KINDS, MerchPic } from './MerchPic'
 // 15% (crm_settings.merch_percent) со всех продаж — управляющему; начисление считает база (salary_preview).
 type Item = { id: string; branch_id: string; kind: string; name: string; price: number; stock: Record<string, number>; photo_url: string | null; branch: { name: string } | null }
 type Sale = { id: string; branch_id: string; item_name: string; size: string; qty: number; amount: number; method: string; buyer: string | null; sold_at: string; status: 'active' | 'cancelled'; seller: { full_name: string } | null; branch: { name: string } | null }
-type Draft = { id?: string; key: string; kind: string; name: string; price: string; branch: string; stock: Record<string, string>; photo: string | null }
+type Draft = { id?: string; key: string; kind: string; name: string; price: string; branch: string; rows: [string, string][]; photo: string | null; buyer: string; student: string | null; size: string; method: string }
 type Sell = { item: Item; size: string; qty: number; method: string; buyer: string; student: string | null; key: string }
-const SIZES = ['XS', 'S', 'M', 'L', 'XL']
+const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL']
 const sized = (kind: string) => kind === 'Футболка' || kind === 'Худи'
 const left = (i: Item) => Object.values(i.stock).reduce((t, n) => t + n, 0)
-const sizeRank = (s: string) => (SIZES.indexOf(s) + 1 || 99)
+const sizeRank = (s: string) => SIZES.indexOf(s) + 1 || 99 + (parseFloat(s) || 0)
 const bySize = (s: Record<string, number>) => Object.entries(s).sort((a, b) => sizeRank(a[0]) - sizeRank(b[0]))
 
 export default function Merch() {
@@ -51,8 +51,11 @@ export default function Merch() {
     setBusy(true)
     await f().finally(() => setBusy(false))
   }
-  const openNew = () => setDraft({ key: crypto.randomUUID(), kind: 'Футболка', name: '', price: '', branch: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), stock: {}, photo: null })
-  const openEdit = (i: Item) => setDraft({ id: i.id, key: i.id, kind: i.kind, name: i.name, price: String(i.price), branch: i.branch_id, stock: Object.fromEntries(Object.entries(i.stock).map(([k, v]) => [k, String(v)])), photo: i.photo_url })
+  const openNew = () => setDraft({ key: crypto.randomUUID(), kind: 'Футболка', name: '', price: '', branch: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), rows: [['', '']], photo: null, buyer: '', student: null, size: '', method: 'kaspi' })
+  const openEdit = (i: Item) => setDraft({ id: i.id, key: i.id, kind: i.kind, name: i.name, price: String(i.price), branch: i.branch_id, rows: bySize(i.stock).map(([k, v]) => [k, String(v)]), photo: i.photo_url, buyer: '', student: null, size: '', method: 'kaspi' })
+  // Размеры, из которых можно сразу продать ученику; если выбранного уже нет — первый.
+  const ready = (draft?.rows ?? []).filter(([, n]) => Number(n) > 0).map(([z]) => z.trim())
+  const size = ready.includes(draft?.size ?? '') ? draft!.size : ready[0]
 
   async function save() {
     if (!draft) return
@@ -62,19 +65,27 @@ export default function Merch() {
       if (!name) throw new Error('Напишите название')
       if (!(price > 0)) throw new Error('Укажите цену')
       if (!draft.branch) throw new Error('Выберите филиал')
-      const keys = sized(draft.kind) ? SIZES : ['']
       const stock: Record<string, number> = {}
-      for (const k of keys) {
-        const raw = draft.stock[k] ?? ''
+      for (const [z0, raw] of draft.rows) {
+        const z = z0.trim()
+        if (!z && raw === '') continue
         const n = Number(raw || 0)
         if (!Number.isInteger(n) || n < 0) throw new Error('Количество — целое число')
-        if (raw !== '') stock[k] = n
+        if (!z && (sized(draft.kind) || draft.rows.length > 1)) throw new Error('Впишите размер')
+        if (Object.keys(stock).some((k) => k.toLowerCase() === z.toLowerCase())) throw new Error(`Размер ${z} вписан дважды`)
+        stock[z] = n
       }
       if (!Object.keys(stock).length) throw new Error('Укажите, сколько штук есть')
+      if (draft.buyer.trim() && !draft.student) throw new Error('Выберите ученика из списка или очистите поле')
+      if (draft.student && size === undefined) throw new Error('Чтобы продать, нужна хотя бы 1 штука')
       const row = { kind: draft.kind, name, price, branch_id: draft.branch, stock, photo_url: draft.photo }
       // shortcut: правка перезаписывает остаток целиком; если товар в эту же минуту продали, остаток надо поправить ещё раз
       must(draft.id ? await sb.from('merch_items').update(row).eq('id', draft.id) : await sb.from('merch_items').insert({ id: draft.key, ...row }))
-    }, draft.id ? 'Сохранено' : 'Товар добавлен')
+      if (!draft.student) return
+      const { error } = await sb.rpc('sell_merch', { p_item: draft.key, p_size: size, p_qty: 1, p_method: draft.method, p_student: draft.student, p_buyer: draft.buyer, p_key: draft.key })
+      if (error) toast(`Товар добавлен, но продажа не записана: ${errText(error)}. Нажмите «Продать» на карточке`, true)
+      else toast(`Добавлено и продано: ${draft.buyer}`)
+    }, draft.id ? 'Сохранено' : draft.student ? undefined : 'Товар добавлен')
     if (ok) {
       setDraft(null)
       reload()
@@ -238,13 +249,13 @@ export default function Merch() {
             <>
               {draft.id && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={hide}>Убрать</button>}
               <button className="btn ghost" onClick={() => setDraft(null)}>Отмена</button>
-              <button className="btn" disabled={busy} onClick={() => run(save)}>{draft.id ? 'Сохранить' : 'Добавить'}</button>
+              <button className="btn" disabled={busy} onClick={() => run(save)}>{draft.id ? 'Сохранить' : draft.student ? 'Добавить и продать' : 'Добавить'}</button>
             </>
           }
         >
           <div className="merch-types">
             {MERCH_KINDS.map((k) => (
-              <button key={k} className={draft.kind === k ? 'on' : ''} aria-pressed={draft.kind === k} onClick={() => setDraft({ ...draft, kind: k, stock: sized(k) === sized(draft.kind) ? draft.stock : {} })}>
+              <button key={k} className={draft.kind === k ? 'on' : ''} aria-pressed={draft.kind === k} onClick={() => setDraft({ ...draft, kind: k })}>
                 <MerchPic kind={k} />
                 {k}
               </button>
@@ -257,23 +268,27 @@ export default function Merch() {
             <Field label="Цена, ₸">
               <input type="number" inputMode="numeric" min={1} value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} />
             </Field>
-            {sized(draft.kind) ? (
-              <div className="field full">
-                <span>Сколько штук каждого размера</span>
-                <div className="merch-szq">
-                  {SIZES.map((s) => (
-                    <label key={s}>
-                      {s}
-                      <input type="number" inputMode="numeric" min={0} placeholder="0" value={draft.stock[s] ?? ''} onChange={(e) => setDraft({ ...draft, stock: { ...draft.stock, [s]: e.target.value } })} />
-                    </label>
-                  ))}
-                </div>
+            <div className="field full">
+              <div className="merch-row small">
+                <span>{sized(draft.kind) ? 'Размер (впишите)' : 'Размер, если есть'}</span>
+                <span>Сколько штук</span>
               </div>
-            ) : (
-              <Field label="Сколько штук">
-                <input type="number" inputMode="numeric" min={0} placeholder="0" value={draft.stock[''] ?? ''} onChange={(e) => setDraft({ ...draft, stock: { '': e.target.value } })} />
-              </Field>
-            )}
+              {draft.rows.map(([z, n], i) => {
+                const set = (row: [string, string]) => setDraft({ ...draft, rows: draft.rows.map((x, j) => (j === i ? row : x)) })
+                return (
+                  <div key={i} className="merch-row">
+                    <input value={z} maxLength={20} placeholder={sized(draft.kind) ? '134, 42, XL' : 'Без размера'} aria-label={`Размер, строка ${i + 1}`} onChange={(e) => set([e.target.value, n])} />
+                    <input type="number" inputMode="numeric" min={0} placeholder="0" value={n} aria-label={`Сколько штук, строка ${i + 1}`} onChange={(e) => set([z, e.target.value])} />
+                    <button className="icon-btn" aria-label={`Убрать размер, строка ${i + 1}`} disabled={draft.rows.length < 2} onClick={() => setDraft({ ...draft, rows: draft.rows.filter((_, j) => j !== i) })}>
+                      <Icon name="x" />
+                    </button>
+                  </div>
+                )
+              })}
+              <button className="btn ghost sm" style={{ justifySelf: 'start', alignSelf: 'start', minHeight: 44 }} onClick={() => setDraft({ ...draft, rows: [...draft.rows, ['', '']] })}>
+                <Icon name="plus" /> Ещё размер
+              </button>
+            </div>
             <Field label="Филиал">
               <select value={draft.branch} disabled={!!draft.id} onChange={(e) => setDraft({ ...draft, branch: e.target.value })}>
                 <option value="">Выберите</option>
@@ -299,6 +314,32 @@ export default function Merch() {
               />
             </Field>
           </div>
+          {!draft.id && (
+            <div className="merch-to">
+              <h4>Кому: ученик</h4>
+              <p className="muted small">Можно не заполнять, если товар просто на продажу</p>
+              <Buyer label="Телефон родителя, лицевой счёт или имя" value={draft.buyer} picked={!!draft.student} onChange={(buyer, student) => setDraft((d) => d && { ...d, buyer, student })} />
+              {draft.student && (
+                <>
+                  {ready.some(Boolean) && (
+                    <div className="field">
+                      <span>Какой размер берёт</span>
+                      <div className="merch-opt">
+                        {ready.map((z) => (
+                          <button key={z} className={size === z ? 'on' : ''} aria-pressed={size === z} onClick={() => setDraft({ ...draft, size: z })}>{z || 'Без размера'}</button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <PayWay value={draft.method} onChange={(method) => setDraft({ ...draft, method })} />
+                  <div className="merch-tot">
+                    <span>К оплате, 1 шт.</span>
+                    <b>{money(Number(draft.price) || 0)}</b>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </Modal>
       )}
 
@@ -335,16 +376,9 @@ export default function Merch() {
                 <button aria-label="Больше" disabled={sell.qty >= sell.item.stock[sell.size]} onClick={() => setSell({ ...sell, qty: sell.qty + 1 })}>+</button>
               </div>
             </div>
-            <div className="field">
-              <span>Оплата</span>
-              <div className="merch-opt">
-                {['kaspi', 'cash', 'transfer'].map((m) => (
-                  <button key={m} className={sell.method === m ? 'on' : ''} onClick={() => setSell({ ...sell, method: m })}>{METHODS[m]}</button>
-                ))}
-              </div>
-            </div>
+            <PayWay value={sell.method} onChange={(method) => setSell({ ...sell, method })} />
             <div className="full">
-              <Buyer value={sell.buyer} picked={!!sell.student} onChange={(buyer, student) => setSell((s) => s && { ...s, buyer, student })} />
+              <Buyer label="Кому: телефон, лицевой счёт или имя (можно не указывать)" value={sell.buyer} picked={!!sell.student} onChange={(buyer, student) => setSell((s) => s && { ...s, buyer, student })} />
             </div>
           </div>
           <div className="merch-tot">
@@ -357,18 +391,38 @@ export default function Merch() {
   )
 }
 
-// Покупатель: ученик из базы (имя или лицевой счёт) либо просто имя.
-type Hit = { id: string; full_name: string; account_no: number; branch: { name: string } | null }
-function Buyer({ value, picked, onChange }: { value: string; picked: boolean; onChange: (name: string, student: string | null) => void }) {
+const PayWay = ({ value, onChange }: { value: string; onChange: (m: string) => void }) => (
+  <div className="field">
+    <span>Оплата</span>
+    <div className="merch-opt">
+      {['kaspi', 'cash', 'transfer'].map((m) => (
+        <button key={m} className={value === m ? 'on' : ''} aria-pressed={value === m} onClick={() => onChange(m)}>{METHODS[m]}</button>
+      ))}
+    </div>
+  </div>
+)
+
+// Покупатель: ученик из базы (телефон родителя, лицевой счёт или имя) либо просто имя.
+type Hit = { id: string; full_name: string; account_no: number; branch: { name: string } | null; parent: { full_name: string; phone: string } | null }
+function Buyer({ label, value, picked, onChange }: { label: string; value: string; picked: boolean; onChange: (name: string, student: string | null) => void }) {
   const [hits, setHits] = useState<Hit[] | null>(null)
+  const [who, setWho] = useState<Hit | null>(null)
   useEffect(() => {
     const q = value.trim()
     setHits(null)
     if (picked || q.length < 2) return
+    const phone = /^[\d\s()+-]+$/.test(q) && !/^\d{5}$/.test(q)
+    const digits = q.replace(/\D/g, '').replace(/^[78]/, '')
+    if (phone && digits.length < 4) return
     let off = false
     const t = setTimeout(async () => {
-      const base = sb.from('students').select('id, full_name, account_no, branch:branches(name)')
-      const { data, error } = await (/^\d{5}$/.test(q) ? base.eq('account_no', Number(q)) : base.ilike('full_name', `%${q.replace(/[%_\\]/g, '')}%`)).order('full_name').limit(6)
+      const base = sb.from('students').select(`id, full_name, account_no, branch:branches(name), parent:parents${phone ? '!inner' : ''}(full_name, phone)`)
+      const { data, error } = await (phone
+        ? base.ilike('parent.phone_norm', `%${digits}%`)
+        : /^\d{5}$/.test(q)
+          ? base.eq('account_no', Number(q))
+          : base.ilike('full_name', `%${q.replace(/[%_\\]/g, '')}%`)
+      ).order('full_name').limit(6)
       if (off) return
       if (error) toast('Не удалось найти ученика', true)
       else setHits(data as unknown as Hit[])
@@ -378,22 +432,33 @@ function Buyer({ value, picked, onChange }: { value: string; picked: boolean; on
       clearTimeout(t)
     }
   }, [value, picked])
+  if (picked && who)
+    return (
+      <div className="merch-who">
+        <span>
+          <b>{who.full_name}</b>
+          <small className="muted block">счёт {who.account_no} · {who.branch?.name}</small>
+          {who.parent && <small className="muted block">{who.parent.full_name} · <span style={{ whiteSpace: 'nowrap' }}>{who.parent.phone}</span></small>}
+        </span>
+        <button className="btn ghost sm" onClick={() => onChange('', null)}>Сменить</button>
+      </div>
+    )
   return (
     <>
-      <Field label="Кому: ученик или родитель (можно не указывать)">
-        <input value={value} maxLength={120} autoComplete="off" placeholder="Начните писать имя или лицевой счёт" onChange={(e) => onChange(e.target.value, null)} />
+      <Field label={label}>
+        <input value={value} maxLength={120} autoComplete="off" placeholder="+7 700 000 00 00" onChange={(e) => onChange(e.target.value, null)} />
       </Field>
       {hits && (
         <div className="pick-list merch-hits">
           {hits.length ? (
             hits.map((h) => (
-              <button key={h.id} onClick={() => onChange(h.full_name, h.id)}>
+              <button key={h.id} onClick={() => { setWho(h); onChange(h.full_name, h.id) }}>
                 <b>{h.full_name}</b>
-                <small className="muted">счёт {h.account_no} · {h.branch?.name}</small>
+                <small className="muted">счёт {h.account_no} · {h.branch?.name}{h.parent && ` · ${h.parent.full_name}`}</small>
               </button>
             ))
           ) : (
-            <span className="muted small">Такого ученика нет. Можно оставить имя как есть.</span>
+            <span className="muted small">Такого ученика нет</span>
           )}
         </div>
       )}
