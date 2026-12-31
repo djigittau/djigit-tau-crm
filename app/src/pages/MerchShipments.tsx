@@ -326,7 +326,7 @@ export function MerchShipments({ period, start, onStarted, ships, items, branche
                 </button>
               </div>
               {!r.item_id && (
-                <input className="ship-name" value={r.name} maxLength={120} disabled={arrived} aria-label="Название нового товара" placeholder={r.kind === 'Другое' ? 'Название: брелок, папаха, значок' : `Название, например: ${r.kind} с орлом`} onChange={(x) => setRow(r.id, { name: x.target.value })} />
+                <input className="ship-name" value={r.name} maxLength={120} disabled={arrived} aria-label="Название нового товара" placeholder={r.kind === 'Другое' ? 'Название: папаха, значок' : `Название, например: ${r.kind} с орлом`} onChange={(x) => setRow(r.id, { name: x.target.value })} />
               )}
               <div className="ship-nums">
                 <span>Вес <b>{kg(k.weight)}</b></span>

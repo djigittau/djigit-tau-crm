@@ -192,7 +192,7 @@ export function MerchOrders({ orders, states, items, branches, branch, boss, pct
             {!form.item && (
               <>
                 <Field label="Название нового товара">
-                  <input value={form.name} maxLength={120} placeholder={form.kind === 'Другое' ? 'Например: брелок, папаха' : `${form.kind} с орлом`} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                  <input value={form.name} maxLength={120} placeholder={form.kind === 'Другое' ? 'Например: папаха, значок' : `${form.kind} с орлом`} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 </Field>
                 {branches.length !== 1 && (
                   <Field label="Филиал">

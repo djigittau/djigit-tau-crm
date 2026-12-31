@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 // Рисунки товаров с орлом — показываются, пока нет фото.
-export const MERCH_KINDS = ['Футболка', 'Худи', 'Бутылка', 'Кепка', 'Шопер', 'Другое']
+export const MERCH_KINDS = ['Футболка', 'Худи', 'Бутылка', 'Кепка', 'Шопер', 'Брелок', 'Другое']
 const st = { fill: '#1b1b1f', stroke: '#57503f', strokeWidth: 1.6, strokeLinejoin: 'round' } as const
 const ln = { fill: 'none', stroke: '#57503f', strokeWidth: 1.4 }
 const Eagle = ({ x, y, w }: { x: number; y: number; w: number }) => <image href="eagle.png" x={x} y={y} width={w} height={w * 0.313} />
@@ -34,6 +34,11 @@ const PICS: Record<string, ReactNode> = {
   Шопер: (
     <>
       <path d="M42 44V26c0-22 36-22 36 0v18" fill="none" stroke="#c9a44c" strokeWidth="4"/><path d="M24 40h72l6 72H18Z" fill="#e9dfc8" stroke="#a8986f" strokeWidth="1.6"/><g style={{ filter: 'brightness(.55) saturate(1.5)' }}><Eagle x={34} y={60} w={52} /><Brand x={60} y={88} s={6} /></g>
+    </>
+  ),
+  Брелок: (
+    <>
+      <circle cx="60" cy="19" r="14" fill="none" stroke="#c9a44c" strokeWidth="4"/><g fill="none" stroke="#c9a44c" strokeWidth="2.6"><rect x="56.5" y="31" width="7" height="11" rx="3.5"/><rect x="56.5" y="39" width="7" height="11" rx="3.5"/></g><circle {...st} cx="60" cy="81" r="33"/><circle cx="60" cy="81" r="28.5" fill="none" stroke="#c9a44c" strokeWidth="1.6"/><Eagle x={37} y={69} w={46} /><Brand x={60} y={93} s={5} />
     </>
   ),
   Другое: (

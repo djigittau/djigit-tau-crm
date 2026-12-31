@@ -328,7 +328,7 @@ export default function Merch() {
           </div>
           <div className="form-grid">
             <Field label={draft.kind === 'Другое' ? 'Что это? Напишите название' : 'Название'}>
-              <input value={draft.name} maxLength={120} placeholder={draft.kind === 'Другое' ? 'Например: брелок, папаха, значок' : `${draft.kind} с орлом`} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+              <input value={draft.name} maxLength={120} placeholder={draft.kind === 'Другое' ? 'Например: папаха, значок' : `${draft.kind} с орлом`} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </Field>
             <Field label="Цена, ₸">
               <input type="number" inputMode="numeric" min={1} value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} />
