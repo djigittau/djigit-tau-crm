@@ -14,7 +14,7 @@ type Edit = { id: string; isNew: boolean; branch: string; name: string; due: str
 
 const STEPS = ['Заказано', 'Едет', 'Приехало']
 const stepOf = (s: Ship['status']) => ['ordered', 'transit', 'arrived'].indexOf(s)
-const kg = (g: number) => (g / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' кг'
+export const kg = (g: number) => (g / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' кг'
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 const blank = (): Row => ({ id: crypto.randomUUID(), item_id: null, kind: 'Футболка', name: '', size: '', qty: '', w: '', got: '', buy: '', price: '' })
 

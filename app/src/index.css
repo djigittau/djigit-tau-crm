@@ -866,6 +866,18 @@ table { font-size: 14.5px; }
 .merch-cost b, .ship-g b { color: var(--ok); }
 .merch-cost b.bad, .ship-g b.bad, .ship-bad { color: var(--bad); }
 .merch-cost b, .ship-nums b, .ship-tot b { white-space: nowrap; }
+.merch-flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 14px; }
+.merch-flow button { display: grid; gap: 2px; justify-items: start; align-content: center; min-height: 60px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); font-weight: 700; text-align: left; }
+.merch-flow small { color: var(--muted); font-weight: 600; }
+.merch-flow .on { border-color: var(--gold); background: rgba(201,164,76,.14); color: var(--gold-hi); }
+.merch-cells { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.merch-cells span { display: grid; gap: 1px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); font-size: 12.5px; color: var(--muted); }
+.merch-cells b { font-size: 15px; color: var(--text); white-space: nowrap; }
+.merch-cells .ok b { color: var(--ok); }
+.merch-cells .bad b { color: var(--bad); }
+.merch-rep { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.merch-rep .merch-cells { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 10px; }
+.merch-rep .all { border-color: var(--gold); }
 .merch-orders, .ship-list { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .merch-order { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 14px; }
 .merch-acts { display: flex; gap: 8px; }
@@ -914,8 +926,11 @@ table { font-size: 14.5px; }
   .merch-ph svg { height: 108px; }
   .merch-bd { padding: 10px; }
   .merch-ft .btn { width: 100%; }
-  .merch-tabs { display: flex; width: 100%; }
-  .merch-tabs button { flex: auto; padding: 8px 6px; font-size: 13px; }
+  .merch-flow { grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .merch-flow button { grid-column: span 2; padding: 8px 9px; font-size: 13px; }
+  .merch-flow button:nth-child(n+4) { grid-column: span 3; }
+  .merch-cells { grid-template-columns: 1fr 1fr; }
+  .merch-k .kpi b { font-size: 18px; white-space: nowrap; }
   .merch-order, .ship-two { grid-template-columns: minmax(0, 1fr); }
   .merch-acts .btn { flex: 1; }
   .merch-new { min-height: 200px; }
