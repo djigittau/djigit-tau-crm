@@ -7,14 +7,14 @@ import { uploadPhoto } from '../lib/photo'
 import { MERCH_KINDS, MerchPic } from './MerchPic'
 import { MerchShipments, type Ship } from './MerchShipments'
 import { MerchOrders, orderState, type Order } from './MerchOrders'
-import { MerchReport } from './MerchReport'
+import { MerchReport, monthName, monthPeriod, reportMonths } from './MerchReport'
 
 // Мерч (0057): товары по филиалам, продажа с остатком, отмена без удаления. Пока — директор и управляющий.
 // Порядок вкладок (31.12): Предзаказы → Поставки → Остаток → Продажи → Отчёт.
 // Себестоимость (merch_costs, 0058) отдаёт база только директору. Предзаказы — merch_orders, поставки — MerchShipments (0059).
 // 15% (crm_settings.merch_percent) со всех продаж — управляющему; начисление считает база (salary_preview).
 export type Item = { id: string; branch_id: string; kind: string; name: string; price: number; stock: Record<string, number>; photo_url: string | null; branch: { name: string } | null; weight_g: number | null; cost: { cost: number } | null }
-export type Sale = { id: string; item_id: string; branch_id: string; item_name: string; size: string; qty: number; amount: number; method: string; buyer: string | null; sold_at: string; status: 'active' | 'cancelled'; seller: { full_name: string } | null; branch: { name: string } | null; cost: { cost: number } | null; order: { status: string } | null }
+export type Sale = { id: string; item_id: string; branch_id: string; item_name: string; size: string; qty: number; amount: number; method: string; buyer: string | null; sold_at: string; status: 'active' | 'cancelled'; seller: { full_name: string } | null; branch: { name: string } | null; cost: { cost: number } | null; order: { status: string } | null; item: { kind: string; weight_g: number | null } | null }
 type Draft = { id?: string; key: string; kind: string; name: string; price: string; cost: string; weight: string; branch: string; rows: [string, string][]; photo: string | null; buyer: string; student: string | null; size: string; method: string }
 type Sell = { item: Item; size: string; qty: number; method: string; buyer: string; student: string | null; key: string }
 const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL']
@@ -40,7 +40,7 @@ export default function Merch() {
     const { t0, t1 } = rangeBounds(period)
     const [items, sales, branches, pct, orders, ships] = await Promise.all([
       sb.from('merch_items').select('id, branch_id, kind, name, price, stock, photo_url, weight_g, branch:branches(name), cost:merch_costs(cost)').eq('is_active', true).order('created_at', { ascending: false }).then(must),
-      fetchAll((a, b) => sb.from('merch_sales').select('id, item_id, branch_id, item_name, size, qty, amount, method, buyer, sold_at, status, seller:profiles!merch_sales_sold_by_fkey(full_name), branch:branches(name), cost:merch_sale_costs(cost), order:merch_orders(status)').gte('sold_at', t0).lt('sold_at', t1).order('sold_at', { ascending: false }).order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('merch_sales').select('id, item_id, branch_id, item_name, size, qty, amount, method, buyer, sold_at, status, seller:profiles!merch_sales_sold_by_fkey(full_name), branch:branches(name), cost:merch_sale_costs(cost), order:merch_orders(status), item:merch_items(kind, weight_g)').gte('sold_at', t0).lt('sold_at', t1).order('sold_at', { ascending: false }).order('id').range(a, b)),
       loadBranches(),
       sb.from('crm_settings').select('value').eq('key', 'merch_percent').maybeSingle().then(must),
       fetchAll((a, b) => sb.from('merch_orders').select('id, item_id, branch_id, item_name, size, qty, price, buyer, created_at, sale:merch_sales(method), student:students(parent:parents(phone)), shipment:merch_shipments(id, status)').eq('status', 'waiting').order('created_at').order('id').range(a, b)),
@@ -156,7 +156,7 @@ export default function Merch() {
       </PageHead>
       <div className="merch-flow" role="tablist">
         {TABS.map(([k, t], i) => (
-          <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>
+          <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => { if (k === 'report') setPeriod(monthPeriod(period.to.slice(0, 7))); setView(k) }}>
             {i + 1}. {t}
             <small>{data ? count[k] : '…'}</small>
           </button>
@@ -173,7 +173,14 @@ export default function Merch() {
             ))}
           </select>
         )}
-        {(view === 'sales' || view === 'report') && <DateRange value={period} onChange={setPeriod} />}
+        {view === 'sales' && <DateRange value={period} onChange={setPeriod} />}
+        {view === 'report' && (
+          <select value={period.from.slice(0, 7)} onChange={(e) => setPeriod(monthPeriod(e.target.value))} aria-label="Месяц">
+            {reportMonths().map((m) => (
+              <option key={m} value={m}>{monthName(m)}</option>
+            ))}
+          </select>
+        )}
         {view === 'ships' && (
           <span className="month-nav period">
             <span className="period-dates">
@@ -246,7 +253,7 @@ export default function Merch() {
         ) : view === 'orders' ? (
           <MerchOrders orders={orders} states={states} items={data?.items ?? []} branches={data?.branches ?? []} branch={branchF} boss={boss} pct={pct} start={orderFor} onStarted={() => setOrderFor(null)} onShipped={() => setView('ships')} toShips={(id) => { setShipFor(id); setView('ships') }} reload={reload} />
         ) : view === 'report' ? (
-          <MerchReport items={(data?.items ?? []).filter(inB)} orders={orders} ships={shipsB} sales={live} period={period} boss={boss} pct={pct} />
+          <MerchReport items={data?.items ?? []} branch={branchF} sales={live} month={period.from.slice(0, 7)} boss={boss} pct={pct} reload={reload} />
         ) : (
           <>
             {boss ? (
