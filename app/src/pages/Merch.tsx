@@ -173,7 +173,16 @@ export default function Merch() {
             ))}
           </select>
         )}
-        {(view === 'ships' || view === 'sales' || view === 'report') && <DateRange value={period} onChange={setPeriod} />}
+        {(view === 'sales' || view === 'report') && <DateRange value={period} onChange={setPeriod} />}
+        {view === 'ships' && (
+          <span className="month-nav period">
+            <span className="period-dates">
+              <input type="date" value={period.from} max={period.to} onChange={(e) => e.target.value && setPeriod({ ...period, from: e.target.value })} aria-label="С даты" />
+              <span>—</span>
+              <input type="date" value={period.to} min={period.from} onChange={(e) => e.target.value && setPeriod({ ...period, to: e.target.value })} aria-label="По дату" />
+            </span>
+          </span>
+        )}
       </div>
       <State loading={loading && !data} error={error}>
         {view === 'items' ? (
