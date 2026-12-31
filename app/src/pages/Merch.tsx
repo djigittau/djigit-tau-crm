@@ -5,38 +5,44 @@ import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, ac
 import { loadBranches, METHODS, rangeBounds, thisPeriod } from '../lib/refs'
 import { uploadPhoto } from '../lib/photo'
 import { MERCH_KINDS, MerchPic } from './MerchPic'
+import { MerchShipments, type Ship } from './MerchShipments'
 
 // Мерч (0057): товары по филиалам, продажа с остатком, отмена без удаления. Пока — директор и управляющий.
+// Себестоимость (merch_costs, 0058) отдаёт база только директору. Предзаказы — merch_orders, поставки — MerchShipments (0059).
 // 15% (crm_settings.merch_percent) со всех продаж — управляющему; начисление считает база (salary_preview).
-type Item = { id: string; branch_id: string; kind: string; name: string; price: number; stock: Record<string, number>; photo_url: string | null; branch: { name: string } | null }
-type Sale = { id: string; branch_id: string; item_name: string; size: string; qty: number; amount: number; method: string; buyer: string | null; sold_at: string; status: 'active' | 'cancelled'; seller: { full_name: string } | null; branch: { name: string } | null }
-type Draft = { id?: string; key: string; kind: string; name: string; price: string; branch: string; rows: [string, string][]; photo: string | null; buyer: string; student: string | null; size: string; method: string }
-type Sell = { item: Item; size: string; qty: number; method: string; buyer: string; student: string | null; key: string }
+export type Item = { id: string; branch_id: string; kind: string; name: string; price: number; stock: Record<string, number>; photo_url: string | null; branch: { name: string } | null; cost: { cost: number } | null }
+type Order = { id: string; item_id: string; branch_id: string; item_name: string; size: string; qty: number; price: number; buyer: string; created_at: string; sale: { method: string } | null; student: { parent: { phone: string } | null } | null }
+type Sale = { id: string; branch_id: string; item_name: string; size: string; qty: number; amount: number; method: string; buyer: string | null; sold_at: string; status: 'active' | 'cancelled'; seller: { full_name: string } | null; branch: { name: string } | null; cost: { cost: number } | null; order: { status: string } | null }
+type Draft = { id?: string; key: string; kind: string; name: string; price: string; cost: string; branch: string; rows: [string, string][]; photo: string | null; buyer: string; student: string | null; size: string; method: string }
+type Sell = { order: boolean; item: Item; size: string; qty: number; method: string; buyer: string; student: string | null; key: string }
 const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL']
-const sized = (kind: string) => kind === 'Футболка' || kind === 'Худи'
+export const sized = (kind: string) => kind === 'Футболка' || kind === 'Худи'
 const left = (i: Item) => Object.values(i.stock).reduce((t, n) => t + n, 0)
 const sizeRank = (s: string) => SIZES.indexOf(s) + 1 || 99 + (parseFloat(s) || 0)
 const bySize = (s: Record<string, number>) => Object.entries(s).sort((a, b) => sizeRank(a[0]) - sizeRank(b[0]))
 
 export default function Merch() {
   const boss = useMe().role === 'director'
-  const [view, setView] = useState<'items' | 'sales'>('items')
+  const [view, setView] = useState<'items' | 'ships' | 'orders' | 'sales'>('items')
   const [branchF, setBranchF] = useState('')
   const [kind, setKind] = useState('')
   const [period, setPeriod] = useState(thisPeriod())
   const [draft, setDraft] = useState<Draft | null>(null)
   const [sell, setSell] = useState<Sell | null>(null)
+  const [issue, setIssue] = useState<{ o: Order; method: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const { data, loading, error, reload } = useLoad(async () => {
     const { t0, t1 } = rangeBounds(period)
-    const [items, sales, branches, pct] = await Promise.all([
-      sb.from('merch_items').select('id, branch_id, kind, name, price, stock, photo_url, branch:branches(name)').eq('is_active', true).order('created_at', { ascending: false }).then(must),
-      fetchAll((a, b) => sb.from('merch_sales').select('id, branch_id, item_name, size, qty, amount, method, buyer, sold_at, status, seller:profiles!merch_sales_sold_by_fkey(full_name), branch:branches(name)').gte('sold_at', t0).lt('sold_at', t1).order('sold_at', { ascending: false }).order('id').range(a, b)),
+    const [items, sales, branches, pct, orders, ships] = await Promise.all([
+      sb.from('merch_items').select('id, branch_id, kind, name, price, stock, photo_url, branch:branches(name), cost:merch_costs(cost)').eq('is_active', true).order('created_at', { ascending: false }).then(must),
+      fetchAll((a, b) => sb.from('merch_sales').select('id, branch_id, item_name, size, qty, amount, method, buyer, sold_at, status, seller:profiles!merch_sales_sold_by_fkey(full_name), branch:branches(name), cost:merch_sale_costs(cost), order:merch_orders(status)').gte('sold_at', t0).lt('sold_at', t1).order('sold_at', { ascending: false }).order('id').range(a, b)),
       loadBranches(),
       sb.from('crm_settings').select('value').eq('key', 'merch_percent').maybeSingle().then(must),
+      fetchAll((a, b) => sb.from('merch_orders').select('id, item_id, branch_id, item_name, size, qty, price, buyer, created_at, sale:merch_sales(method), student:students(parent:parents(phone))').eq('status', 'waiting').order('created_at').order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('merch_shipments').select('id, branch_id, name, status, due, lines, arrived_at, branch:branches(name), money:merch_shipment_money(mode, rate, other, lines)').neq('status', 'cancelled').order('created_at', { ascending: false }).order('id').range(a, b)),
     ])
-    return { items: items as unknown as Item[], sales: sales as unknown as Sale[], branches, pct: Number((pct as { value: unknown } | null)?.value ?? 0) }
+    return { items: items as unknown as Item[], sales: sales as unknown as Sale[], orders: orders as unknown as Order[], ships: ships as unknown as Ship[], branches, pct: Number((pct as { value: unknown } | null)?.value ?? 0) }
   }, [period.from, period.to])
 
   const inB = (x: { branch_id: string }) => !branchF || x.branch_id === branchF
@@ -45,14 +51,18 @@ export default function Merch() {
   const live = sales.filter((s) => s.status === 'active')
   const sum = live.reduce((t, s) => t + Number(s.amount), 0)
   const pct = data?.pct ?? 0
+  const orders = (data?.orders ?? []).filter(inB)
+  const waits = (i: Item) => (data?.orders ?? []).filter((o) => o.item_id === i.id).reduce((t, o) => t + o.qty, 0)
+  const cogs = live.reduce((t, s) => t + (Number(s.cost?.cost) || 0) * s.qty, 0)
+  const noCost = live.filter((s) => !s.cost).length
   const kinds = [...MERCH_KINDS, ...new Set((data?.items ?? []).map((i) => i.kind).filter((k) => !MERCH_KINDS.includes(k)))]
 
   async function run(f: () => Promise<void>) {
     setBusy(true)
     await f().finally(() => setBusy(false))
   }
-  const openNew = () => setDraft({ key: crypto.randomUUID(), kind: 'Футболка', name: '', price: '', branch: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), rows: [['', '']], photo: null, buyer: '', student: null, size: '', method: 'kaspi' })
-  const openEdit = (i: Item) => setDraft({ id: i.id, key: i.id, kind: i.kind, name: i.name, price: String(i.price), branch: i.branch_id, rows: bySize(i.stock).map(([k, v]) => [k, String(v)]), photo: i.photo_url, buyer: '', student: null, size: '', method: 'kaspi' })
+  const openNew = () => setDraft({ key: crypto.randomUUID(), kind: 'Футболка', name: '', price: '', cost: '', branch: branchF || (data?.branches.length === 1 ? data.branches[0].id : ''), rows: [['', '']], photo: null, buyer: '', student: null, size: '', method: 'kaspi' })
+  const openEdit = (i: Item) => setDraft({ id: i.id, key: i.id, kind: i.kind, name: i.name, price: String(i.price), cost: i.cost ? String(i.cost.cost) : '', branch: i.branch_id, rows: bySize(i.stock).map(([k, v]) => [k, String(v)]), photo: i.photo_url, buyer: '', student: null, size: '', method: 'kaspi' })
   // Размеры, из которых можно сразу продать ученику; если выбранного уже нет — первый.
   const ready = (draft?.rows ?? []).filter(([, n]) => Number(n) > 0).map(([z]) => z.trim())
   const size = ready.includes(draft?.size ?? '') ? draft!.size : ready[0]
@@ -64,6 +74,7 @@ export default function Merch() {
       const price = Number(draft.price)
       if (!name) throw new Error('Напишите название')
       if (!(price > 0)) throw new Error('Укажите цену')
+      if (Number(draft.cost) < 0) throw new Error('Себестоимость не может быть меньше нуля')
       if (!draft.branch) throw new Error('Выберите филиал')
       const stock: Record<string, number> = {}
       for (const [z0, raw] of draft.rows) {
@@ -81,6 +92,8 @@ export default function Merch() {
       const row = { kind: draft.kind, name, price, branch_id: draft.branch, stock, photo_url: draft.photo }
       // shortcut: правка перезаписывает остаток целиком; если товар в эту же минуту продали, остаток надо поправить ещё раз
       must(draft.id ? await sb.from('merch_items').update(row).eq('id', draft.id) : await sb.from('merch_items').insert({ id: draft.key, ...row }))
+      const was = data?.items.find((i) => i.id === draft.id)?.cost?.cost
+      if (boss && draft.cost !== (was === undefined ? '' : String(was))) must(await sb.rpc('set_merch_cost', { p_item: draft.key, p_cost: draft.cost === '' ? null : Number(draft.cost) }))
       if (!draft.student) return
       const { error } = await sb.rpc('sell_merch', { p_item: draft.key, p_size: size, p_qty: 1, p_method: draft.method, p_student: draft.student, p_buyer: draft.buyer, p_key: draft.key })
       if (error) toast(`Товар добавлен, но продажа не записана: ${errText(error)}. Нажмите «Продать» на карточке`, true)
@@ -103,17 +116,32 @@ export default function Merch() {
   async function doSell() {
     if (!sell) return
     const ok = await act(async () => {
-      must(await sb.rpc('sell_merch', { p_item: sell.item.id, p_size: sell.size, p_qty: sell.qty, p_method: sell.method, p_student: sell.student, p_buyer: sell.buyer, p_key: sell.key }))
-    }, `Продано: ${sell.item.name}`)
+      const row = { p_item: sell.item.id, p_size: sell.size, p_qty: sell.qty, p_method: sell.method || null, p_student: sell.student, p_buyer: sell.buyer, p_key: sell.key }
+      must(await sb.rpc(sell.order ? 'order_merch' : 'sell_merch', row))
+    }, sell.order ? 'Предзаказ записан' : `Продано: ${sell.item.name}`)
     if (ok) {
+      if (sell.order) setView('orders')
       setSell(null)
       reload()
     }
   }
 
+  async function doIssue() {
+    if (!issue) return
+    if (await act(async () => must(await sb.rpc('issue_merch_order', { p_order: issue.o.id, p_method: issue.o.sale ? null : issue.method })), `Выдано: ${issue.o.buyer}`)) {
+      setIssue(null)
+      reload()
+    }
+  }
+
+  async function dropOrder(o: Order) {
+    if (!confirm(`Отменить предзаказ «${o.item_name}», ${o.buyer}?${o.sale ? ` Оплата ${money(o.price * o.qty)} тоже отменится — деньги нужно вернуть.` : ''}`)) return
+    if (await act(async () => must(await sb.rpc('cancel_merch_order', { p_order: o.id })), 'Предзаказ отменён')) reload()
+  }
+
   async function cancel(s: Sale) {
-    if (!confirm(`Отменить продажу «${s.item_name}» на ${money(s.amount)}? Товар вернётся в остаток.`)) return
-    if (await act(async () => must(await sb.rpc('cancel_merch_sale', { p_sale: s.id })), 'Продажа отменена, товар вернулся в остаток')) reload()
+    if (!confirm(`Отменить продажу «${s.item_name}» на ${money(s.amount)}?${s.order?.status === 'waiting' ? ' Предзаказ тоже отменится.' : ' Товар вернётся в остаток.'}`)) return
+    if (await act(async () => must(await sb.rpc('cancel_merch_sale', { p_sale: s.id })), 'Продажа отменена')) reload()
   }
 
   return (
@@ -124,9 +152,15 @@ export default function Merch() {
         </button>
       </PageHead>
       <div className="toolbar" style={{ alignItems: 'center' }}>
-        <div className="seg" role="tablist">
+        <div className="seg merch-tabs" role="tablist">
           <button role="tab" aria-selected={view === 'items'} className={view === 'items' ? 'on' : ''} onClick={() => setView('items')}>
             Товары
+          </button>
+          <button role="tab" aria-selected={view === 'ships'} className={view === 'ships' ? 'on' : ''} onClick={() => setView('ships')}>
+            Поставки
+          </button>
+          <button role="tab" aria-selected={view === 'orders'} className={view === 'orders' ? 'on' : ''} onClick={() => setView('orders')}>
+            Предзаказы{orders.length > 0 && ` · ${orders.length}`}
           </button>
           <button role="tab" aria-selected={view === 'sales'} className={view === 'sales' ? 'on' : ''} onClick={() => setView('sales')}>
             Продажи
@@ -163,7 +197,7 @@ export default function Merch() {
                   <article key={i.id} className="card merch">
                     <button className="merch-ph" onClick={() => openEdit(i)} aria-label={`Изменить: ${i.name}`}>
                       {i.photo_url ? <img src={i.photo_url} alt="" loading="lazy" /> : <MerchPic kind={i.kind} />}
-                      {n === 0 ? <span className="badge bad">Закончилось</span> : n <= 3 && <span className="badge warn-b">Осталось {n}</span>}
+                      {n === 0 ? <span className="badge bad">Закончилось{waits(i) > 0 && `, ждут ${waits(i)}`}</span> : waits(i) > 0 ? <span className="badge warn-b">Ждут {waits(i)}</span> : n <= 3 && <span className="badge warn-b">Осталось {n}</span>}
                     </button>
                     <div className="merch-bd">
                       <div>
@@ -177,10 +211,19 @@ export default function Merch() {
                           </span>
                         ))}
                       </div>
+                      {boss && (
+                        <small className="merch-cost">
+                          <span className="muted">{i.cost ? `Себест. ${money(i.cost.cost)}` : 'Себестоимость не указана'}</span>
+                          {i.cost && <b className={i.price * (1 - pct / 100) < i.cost.cost ? 'bad' : ''}>{money(i.price * (1 - pct / 100) - i.cost.cost)} с 1 шт.</b>}
+                        </small>
+                      )}
                       <div className="merch-ft">
                         <b>{money(i.price)}</b>
-                        <button className="btn sm" disabled={!n} onClick={() => setSell({ item: i, size: bySize(i.stock).find(([, q]) => q)![0], qty: 1, method: 'kaspi', buyer: '', student: null, key: crypto.randomUUID() })}>
+                        <button className="btn sm" disabled={!n} onClick={() => setSell({ order: false, item: i, size: bySize(i.stock).find(([, q]) => q)![0], qty: 1, method: 'kaspi', buyer: '', student: null, key: crypto.randomUUID() })}>
                           Продать
+                        </button>
+                        <button className="btn ghost sm" onClick={() => setSell({ order: true, item: i, size: '', qty: 1, method: '', buyer: '', student: null, key: crypto.randomUUID() })}>
+                          Предзаказ
                         </button>
                       </div>
                     </div>
@@ -192,14 +235,42 @@ export default function Merch() {
               </button>
             </div>
           </>
+        ) : view === 'ships' ? (
+          <MerchShipments ships={(data?.ships ?? []).filter(inB)} items={data?.items ?? []} branches={data?.branches ?? []} branch={branchF} boss={boss} pct={pct} reload={reload} />
+        ) : view === 'orders' ? (
+          orders.length ? (
+            <div className="merch-orders">
+              {orders.map((o) => {
+                const has = (data?.items.find((i) => i.id === o.item_id)?.stock[o.size] ?? 0) >= o.qty
+                return (
+                  <article key={o.id} className="card merch-order">
+                    <div>
+                      <b>{o.item_name}{o.size && `, ${o.size}`}{o.qty > 1 && ` × ${o.qty}`}</b>
+                      <small className="muted block">{o.buyer}{o.student?.parent && ` · ${o.student.parent.phone}`} · {fmtDateTime(o.created_at)}</small>
+                      <div className="chips" style={{ margin: '8px 0 0' }}>
+                        <span className={'badge ' + (o.sale ? 'ok' : 'warn-b')}>{o.sale ? `Оплачен, ${METHODS[o.sale.method]}` : `Оплата при выдаче, ${money(o.price * o.qty)}`}</span>
+                        <span className={'badge' + (has ? ' ok' : '')}>{has ? 'Есть в наличии' : 'Ждём товар'}</span>
+                      </div>
+                    </div>
+                    <div className="merch-acts">
+                      <button className="btn ghost sm" onClick={() => dropOrder(o)}>Отменить</button>
+                      <button className="btn sm" disabled={!has} onClick={() => setIssue({ o, method: 'kaspi' })}>Выдать</button>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          ) : (
+            <section className="card"><Empty text="Предзаказов нет. Кнопка «Предзаказ» — на карточке товара" /></section>
+          )
         ) : (
           <>
             {boss ? (
               <div className="kpis k4">
-                <div className="card kpi"><span>Продано</span><b>{money(sum)}</b></div>
-                <div className="card kpi"><span>Штук продано</span><b>{live.reduce((t, s) => t + s.qty, 0)}</b></div>
+                <div className="card kpi"><span>Продано, {live.reduce((t, s) => t + s.qty, 0)} шт.</span><b>{money(sum)}</b></div>
+                <div className="card kpi"><span>Себестоимость</span><b>{money(cogs)}</b>{noCost > 0 && <small className="muted">не указана у продаж: {noCost}</small>}</div>
                 <div className="card kpi"><span>Управляющей {pct}%</span><b>{money((sum * pct) / 100)}</b></div>
-                <div className="card kpi"><span>Остаётся студии</span><b>{money(sum - (sum * pct) / 100)}</b></div>
+                <div className="card kpi"><span>Чистая прибыль</span><b>{money(sum - (sum * pct) / 100 - cogs)}</b></div>
               </div>
             ) : (
               <div className="kpis">
@@ -219,7 +290,7 @@ export default function Merch() {
                           <td>{fmtDateTime(s.sold_at)}</td>
                           <td>
                             <b>{s.item_name}{s.size && `, ${s.size}`}{s.qty > 1 && ` × ${s.qty}`}</b>
-                            <small className="muted block">{s.branch?.name}</small>
+                            <small className="muted block">{s.branch?.name}{s.order && (s.order.status === 'waiting' ? ' · предзаказ, ещё не выдан' : ' · по предзаказу')}</small>
                           </td>
                           <td>{s.buyer ?? '—'}</td>
                           <td>{METHODS[s.method]}</td>
@@ -268,6 +339,11 @@ export default function Merch() {
             <Field label="Цена, ₸">
               <input type="number" inputMode="numeric" min={1} value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} />
             </Field>
+            {boss && (
+              <Field label="Себестоимость за 1 шт., ₸" hint={draft.cost !== '' && Number(draft.price) > 0 ? `Прибыль с 1 шт. после ${pct}% управляющей: ${money(Number(draft.price) * (1 - pct / 100) - Number(draft.cost))}` : 'Видит только директор. После поставки подставится сама'}>
+                <input type="number" inputMode="numeric" min={0} value={draft.cost} onChange={(e) => setDraft({ ...draft, cost: e.target.value })} />
+              </Field>
+            )}
             <div className="field full">
               <div className="merch-row small">
                 <span>{sized(draft.kind) ? 'Размер (впишите)' : 'Размер, если есть'}</span>
@@ -345,16 +421,16 @@ export default function Merch() {
 
       {sell && (
         <Modal
-          title={`Продать: ${sell.item.name}`}
+          title={`${sell.order ? 'Предзаказ' : 'Продать'}: ${sell.item.name}`}
           onClose={() => setSell(null)}
           footer={
             <>
               <button className="btn ghost" onClick={() => setSell(null)}>Отмена</button>
-              <button className="btn" disabled={busy} onClick={() => run(doSell)}>Продать</button>
+              <button className="btn" disabled={busy} onClick={() => run(doSell)}>{!sell.order ? 'Продать' : sell.method ? 'Записать и принять оплату' : 'Записать предзаказ'}</button>
             </>
           }
         >
-          {sell.size !== '' && (
+          {!sell.order && sell.size !== '' && (
             <div className="field" style={{ marginBottom: 14 }}>
               <span>Размер</span>
               <div className="merch-opt">
@@ -368,35 +444,67 @@ export default function Merch() {
             </div>
           )}
           <div className="form-grid">
+            {sell.order && !('' in sell.item.stock) && (
+              <Field label="Размер (впишите)">
+                <input value={sell.size} maxLength={20} placeholder={bySize(sell.item.stock).map(([s]) => s).join(', ')} onChange={(e) => setSell({ ...sell, size: e.target.value })} />
+              </Field>
+            )}
             <div className="field">
               <span>Количество</span>
               <div className="merch-opt">
                 <button aria-label="Меньше" disabled={sell.qty <= 1} onClick={() => setSell({ ...sell, qty: sell.qty - 1 })}>−</button>
                 <b className="on">{sell.qty}</b>
-                <button aria-label="Больше" disabled={sell.qty >= sell.item.stock[sell.size]} onClick={() => setSell({ ...sell, qty: sell.qty + 1 })}>+</button>
+                <button aria-label="Больше" disabled={!sell.order && sell.qty >= sell.item.stock[sell.size]} onClick={() => setSell({ ...sell, qty: sell.qty + 1 })}>+</button>
               </div>
             </div>
-            <PayWay value={sell.method} onChange={(method) => setSell({ ...sell, method })} />
+            <PayWay later={sell.order} value={sell.method} onChange={(method) => setSell({ ...sell, method })} />
             <div className="full">
-              <Buyer label="Кому: телефон, лицевой счёт или имя (можно не указывать)" value={sell.buyer} picked={!!sell.student} onChange={(buyer, student) => setSell((s) => s && { ...s, buyer, student })} />
+              <Buyer label={'Кому: телефон, лицевой счёт или имя' + (sell.order ? '' : ' (можно не указывать)')} value={sell.buyer} picked={!!sell.student} onChange={(buyer, student) => setSell((s) => s && { ...s, buyer, student })} />
             </div>
           </div>
           <div className="merch-tot">
-            <span>К оплате</span>
+            <span>{sell.order ? (sell.method ? 'Платит сейчас' : 'Заплатит при выдаче') : 'К оплате'}</span>
             <b>{money(sell.item.price * sell.qty)}</b>
           </div>
+        </Modal>
+      )}
+
+      {issue && (
+        <Modal
+          title="Выдать предзаказ"
+          onClose={() => setIssue(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setIssue(null)}>Отмена</button>
+              <button className="btn" disabled={busy} onClick={() => run(doIssue)}>Выдать</button>
+            </>
+          }
+        >
+          <div className="merch-who" style={{ marginBottom: 14 }}>
+            <span>
+              <b>{issue.o.item_name}{issue.o.size && `, ${issue.o.size}`}{issue.o.qty > 1 && ` × ${issue.o.qty}`}</b>
+              <small className="muted block">{issue.o.buyer}</small>
+            </span>
+          </div>
+          {issue.o.sale ? <p style={{ margin: 0 }}>Уже оплачен: {METHODS[issue.o.sale.method]}</p> : <PayWay value={issue.method} onChange={(method) => setIssue({ ...issue, method })} />}
+          {!issue.o.sale && (
+            <div className="merch-tot">
+              <span>К оплате</span>
+              <b>{money(issue.o.price * issue.o.qty)}</b>
+            </div>
+          )}
         </Modal>
       )}
     </>
   )
 }
 
-const PayWay = ({ value, onChange }: { value: string; onChange: (m: string) => void }) => (
+const PayWay = ({ value, onChange, later }: { later?: boolean; value: string; onChange: (m: string) => void }) => (
   <div className="field">
     <span>Оплата</span>
     <div className="merch-opt">
-      {['kaspi', 'cash', 'transfer'].map((m) => (
-        <button key={m} className={value === m ? 'on' : ''} aria-pressed={value === m} onClick={() => onChange(m)}>{METHODS[m]}</button>
+      {[...(later ? [''] : []), 'kaspi', 'cash', 'transfer'].map((m) => (
+        <button key={m} className={value === m ? 'on' : ''} aria-pressed={value === m} onClick={() => onChange(m)}>{m ? METHODS[m] : 'При выдаче'}</button>
       ))}
     </div>
   </div>
