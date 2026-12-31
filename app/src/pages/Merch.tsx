@@ -173,7 +173,7 @@ export default function Merch() {
             ))}
           </select>
         )}
-        {(view === 'sales' || view === 'report') && <DateRange value={period} onChange={setPeriod} />}
+        {(view === 'ships' || view === 'sales' || view === 'report') && <DateRange value={period} onChange={setPeriod} />}
       </div>
       <State loading={loading && !data} error={error}>
         {view === 'items' ? (
@@ -233,7 +233,7 @@ export default function Merch() {
             </div>
           </>
         ) : view === 'ships' ? (
-          <MerchShipments start={shipFor} onStarted={() => setShipFor('')} ships={shipsB} items={data?.items ?? []} branches={data?.branches ?? []} branch={branchF} boss={boss} pct={pct} reload={reload} />
+          <MerchShipments period={period} start={shipFor} onStarted={() => setShipFor('')} ships={shipsB} items={data?.items ?? []} branches={data?.branches ?? []} branch={branchF} boss={boss} pct={pct} reload={reload} />
         ) : view === 'orders' ? (
           <MerchOrders orders={orders} states={states} items={data?.items ?? []} branches={data?.branches ?? []} branch={branchF} boss={boss} pct={pct} start={orderFor} onStarted={() => setOrderFor(null)} onShipped={() => setView('ships')} toShips={(id) => { setShipFor(id); setView('ships') }} reload={reload} />
         ) : view === 'report' ? (

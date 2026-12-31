@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sb } from '../lib/supabase'
+import { rangeBounds, type Period } from '../lib/refs'
 import { must, act, Empty, Field, Icon, money, fmtDate } from '../lib/ui'
 import { MERCH_KINDS, MerchPic } from './MerchPic'
 import { sized, type Item } from './Merch'
@@ -65,7 +66,7 @@ const Steps = ({ now, onPick }: { now: number; onPick?: (i: number) => void }) =
   </div>
 )
 
-export function MerchShipments({ start, onStarted, ships, items, branches, branch, boss, pct, reload }: { start: string; onStarted: () => void; ships: Ship[]; items: Item[]; branches: { id: string; name: string }[]; branch: string; boss: boolean; pct: number; reload: () => void }) {
+export function MerchShipments({ period, start, onStarted, ships, items, branches, branch, boss, pct, reload }: { period: Period; start: string; onStarted: () => void; ships: Ship[]; items: Item[]; branches: { id: string; name: string }[]; branch: string; boss: boolean; pct: number; reload: () => void }) {
   const [edit, setEdit] = useState<Edit | null>(null)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -86,6 +87,9 @@ export function MerchShipments({ start, onStarted, ships, items, branches, branc
   }, [ships, again])
 
   if (!edit) {
+    // Даты отбирают только закрытые поставки (по дню приезда): то, что едет или раздают, видно всегда.
+    const { t0, t1 } = rangeBounds(period)
+    const shown = ships.filter((s) => stepOf(s) < 3 || (s.arrived_at && new Date(s.arrived_at) >= new Date(t0) && new Date(s.arrived_at) < new Date(t1)))
     const box = (title: string, list: Ship[]) => {
       const by = new Map<string, number>()
       for (const l of list.flatMap((s) => s.lines)) by.set(l.kind, (by.get(l.kind) ?? 0) + (l.got ?? l.qty))
@@ -107,10 +111,10 @@ export function MerchShipments({ start, onStarted, ships, items, branches, branc
           <Icon name="plus" /> Новая поставка
         </button>
         <div className="ship-two">
-          {box('В пути и заказано', ships.filter((s) => s.status !== 'arrived'))}
-          {box('Приехало', ships.filter((s) => s.status === 'arrived'))}
+          {box('В пути и заказано', shown.filter((s) => s.status !== 'arrived'))}
+          {box('Приехало', shown.filter((s) => s.status === 'arrived'))}
         </div>
-        {ships.map((s) => {
+        {shown.map((s) => {
           const c = calc(toEdit(s), items, pct)
           return (
             <button key={s.id} className="card ship-card" onClick={() => open(toEdit(s))}>
@@ -129,7 +133,7 @@ export function MerchShipments({ start, onStarted, ships, items, branches, branc
             </button>
           )
         })}
-        {!ships.length && <section className="card"><Empty text="Поставок пока нет" /></section>}
+        {!shown.length && <section className="card"><Empty text={ships.length ? 'За эти даты поставок нет' : 'Поставок пока нет'} /></section>}
       </div>
     )
   }
