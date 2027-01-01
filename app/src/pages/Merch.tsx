@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { sb, errText } from '../lib/supabase'
 import { useMe } from '../lib/auth'
-import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, act, toast, money, fmtDateTime, DateRange } from '../lib/ui'
+import { useLoad, must, fetchAll, State, PageHead, Empty, Modal, Field, Icon, act, toast, money, fmtDateTime, DateRange, TZ } from '../lib/ui'
 import { loadBranches, METHODS, rangeBounds, thisPeriod } from '../lib/refs'
 import { uploadPhoto } from '../lib/photo'
 import { MERCH_KINDS, MerchPic } from './MerchPic'
@@ -35,6 +35,14 @@ export default function Merch() {
   const [shipFor, setShipFor] = useState('')
   const [orderFor, setOrderFor] = useState<Item | null>(null)
   const [busy, setBusy] = useState(false)
+
+  // Открываем на последнем месяце, где были продажи: в начале месяца раздел иначе весь в нулях.
+  useEffect(() => {
+    sb.from('merch_sales').select('sold_at').eq('status', 'active').order('sold_at', { ascending: false }).limit(1).maybeSingle().then(({ data: last }) => {
+      const m = last && new Date(last.sold_at).toLocaleDateString('sv-SE', { timeZone: TZ }).slice(0, 7)
+      if (m && m < thisPeriod().from.slice(0, 7)) setPeriod(monthPeriod(m))
+    })
+  }, [])
 
   const { data, loading, error, reload } = useLoad(async () => {
     const { t0, t1 } = rangeBounds(period)

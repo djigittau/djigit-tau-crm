@@ -26,7 +26,7 @@ export const MENU: MenuItem[] = [
   { to: '/trials', label: 'Пробники', icon: 'funnel', roles: [...OFFICE, 'sales'], group: 'Продажи' },
   { to: '/tasks', label: 'Задачи', icon: 'check', roles: ['sales'], group: 'Продажи' },
   { to: '/payments', label: 'Оплаты', icon: 'check', roles: ['director'], group: 'Продажи' },
-  { to: '/merch', label: 'Мерч', icon: 'layers', roles: ['director', 'manager'], group: 'Продажи' }, // 0057: админу пока не открыт
+  { to: '/merch', label: 'Мерч', icon: 'layers', roles: ['manager'], group: 'Продажи' }, // 0057: админу пока не открыт
   { to: '/left', label: 'Ушли', icon: 'users', roles: OFFICE, group: 'Продажи' },
   { to: '/attendance', label: 'Посещаемость', icon: 'check', roles: OFFICE, group: 'Учебный отдел' },
   { to: '/attendance', label: 'Занятие', icon: 'check', roles: ['trainer'], group: 'Учебный отдел' },
@@ -37,6 +37,8 @@ export const MENU: MenuItem[] = [
   { to: '/schedule', label: 'Расписание', icon: 'calendar', roles: [...OFFICE, 'trainer'], group: 'Учебный отдел' },
   { to: '/my-trials', label: 'Пробники', icon: 'funnel', roles: ['trainer'], group: 'Учебный отдел' },
   { to: '/tasks', label: 'Задачи', icon: 'check', roles: ['trainer'], group: 'Учебный отдел' },
+  // 01.01: у директора мерч — отдельной кнопкой слева, у управляющего внутри «Продаж».
+  { to: '/merch', label: 'Мерч', icon: 'bag', roles: ['director'], group: '' },
   // Выручка, расходы и прибыль (итоги) — только директор.
   { to: '/finance', label: 'Финансы', icon: 'layers', roles: ['director'], group: 'Финансы' },
   { to: '/analytics', label: 'Аналитика и LTV', icon: 'funnel', roles: ['director'], group: 'Финансы' },
