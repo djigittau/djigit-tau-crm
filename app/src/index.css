@@ -724,7 +724,7 @@ body { font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
 .helper-em img { width: 27px; filter: brightness(0) saturate(100%) invert(7%); }
 .helper-voice.off { opacity: .55; }
 .helper-msgs { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
-.hm { max-width: 88%; padding: 9px 12px; border-radius: 16px; font-size: 15px; line-height: 1.45; }
+.hm { max-width: 88%; padding: 9px 12px; border-radius: 16px; font-size: 15px; line-height: 1.45; white-space: pre-line; }
 .hm.u { align-self: flex-end; background: var(--gold); color: #17130a; font-weight: 600; border-bottom-right-radius: 5px; }
 .hm.b { align-self: flex-start; background: var(--panel-2, rgba(255,255,255,.05)); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
 .hm .btn { margin-top: 8px; }

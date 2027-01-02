@@ -1,43 +1,44 @@
 import { useState } from 'react'
 import { sb } from '../lib/supabase'
 import { useLoad, must, fetchAll, State, PageHead, Empty, money, DateRange } from '../lib/ui'
-import { loadBranches, loadMerchPays, thisPeriod, rangeBounds, withStudio } from '../lib/refs'
+import { loadBranches, loadMerchPays, thisPeriod, rangeBounds, withStudio, type Period } from '../lib/refs'
 
 type Line = { branch_id: string | null; amount: number }
+
+export async function loadFinance(period: Period) {
+  const { d0, d1, t0, t1 } = rangeBounds(period)
+  const [pays, exps, sal, ins, branches, merch] = await Promise.all([
+    fetchAll((a, b) => sb.from('payments').select('branch_id, amount, kind, purpose').gte('paid_at', t0).lt('paid_at', t1).order('id').range(a, b)),
+    sb.from('expenses').select('branch_id, amount, cat:expense_categories(name)').gte('spent_on', d0).lt('spent_on', d1).then(must),
+    sb.rpc('salary_expense', { p_from: d0, p_to: d1 }).then(must),
+    sb.from('employee_insurance').select('branch_id, amount').gte('paid_on', d0).lt('paid_on', d1).then(must),
+    loadBranches(),
+    loadMerchPays(t0, t1),
+  ])
+  return {
+    pays: [...pays, ...merch] as unknown as (Line & { kind: string; purpose: string })[],
+    exps: withStudio(exps as unknown as (Line & { cat: { name: string } | null })[], branches).rows,
+    sal: sal as Line[],
+    ins: ins as Line[],
+    branches: withStudio(exps as unknown as Line[], branches).branches,
+  }
+}
+const sum = (l: Line[], b?: string) => l.filter((x) => !b || x.branch_id === b).reduce((t, x) => t + Number(x.amount), 0)
+export function finRow(data: Awaited<ReturnType<typeof loadFinance>>, b?: string) {
+  const income = sum(data.pays.filter((p) => p.kind === 'payment'), b)
+  const refunds = sum(data.pays.filter((p) => p.kind === 'refund'), b)
+  const expenses = sum(data.exps, b)
+  const salaries = sum(data.sal, b)
+  const insurance = sum(data.ins, b)
+  return { income, refunds, expenses, salaries, insurance, profit: income - refunds - expenses - salaries - insurance }
+}
 
 // Финансы месяца по реальным операциям: поступления − возвраты − расходы − начисленные зарплаты − медстраховка.
 // Зарплата — начисление за месяц, а если его ещё нет — расчёт (RPC salary_expense); медстраховка — по дате оплаты полиса.
 export default function Finance() {
   const [period, setPeriod] = useState(thisPeriod())
-  const { data, loading, error } = useLoad(async () => {
-    const { d0, d1, t0, t1 } = rangeBounds(period)
-    const [pays, exps, sal, ins, branches, merch] = await Promise.all([
-      fetchAll((a, b) => sb.from('payments').select('branch_id, amount, kind, purpose').gte('paid_at', t0).lt('paid_at', t1).order('id').range(a, b)),
-      sb.from('expenses').select('branch_id, amount, cat:expense_categories(name)').gte('spent_on', d0).lt('spent_on', d1).then(must),
-      sb.rpc('salary_expense', { p_from: d0, p_to: d1 }).then(must),
-      sb.from('employee_insurance').select('branch_id, amount').gte('paid_on', d0).lt('paid_on', d1).then(must),
-      loadBranches(),
-      loadMerchPays(t0, t1),
-    ])
-    return {
-      pays: [...pays, ...merch] as unknown as (Line & { kind: string; purpose: string })[],
-      exps: withStudio(exps as unknown as (Line & { cat: { name: string } | null })[], branches).rows,
-      sal: sal as Line[],
-      ins: ins as Line[],
-      branches: withStudio(exps as unknown as Line[], branches).branches,
-    }
-  }, [period.from, period.to])
-
-  const sum = (l: Line[], b?: string) => l.filter((x) => !b || x.branch_id === b).reduce((t, x) => t + Number(x.amount), 0)
-  const row = (b?: string) => {
-    if (!data) return null
-    const income = sum(data.pays.filter((p) => p.kind === 'payment'), b)
-    const refunds = sum(data.pays.filter((p) => p.kind === 'refund'), b)
-    const expenses = sum(data.exps, b)
-    const salaries = sum(data.sal, b)
-    const insurance = sum(data.ins, b)
-    return { income, refunds, expenses, salaries, insurance, profit: income - refunds - expenses - salaries - insurance }
-  }
+  const { data, loading, error } = useLoad(() => loadFinance(period), [period.from, period.to])
+  const row = (b?: string) => (data ? finRow(data, b) : null)
   const all = row()
   const merch = sum((data?.pays ?? []).filter((p) => p.purpose === 'merch'))
   const byCat = new Map<string, number>()

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { sb } from './lib/supabase'
 import { useMe } from './lib/auth'
@@ -7,29 +7,23 @@ import { today, thisMonth } from './lib/refs'
 import { loadPlans } from './pages/Reminders'
 import { loadAbsent } from './pages/Absent'
 import { speak as speakAloud } from './lib/voice'
+import { answer, askAi, names, first, plural, DENY, type Answer } from './helperTopics'
 
-// Помощник (23.12): золотая кнопка с орлом у директора, управляющего, админа. Без ИИ и без оплаты —
-// готовые вопросы, ответы собираются из базы (права те же: RLS), читаются вслух голосом телефона (Web Speech API).
+// Помощник (23.12): золотая кнопка с орлом у директора, управляющего, админа. Готовые вопросы работают без ИИ;
+// вопрос своими словами разбирает Gemini (функция helper-ai), а цифры всегда собирает CRM из базы (права те же: RLS, helperTopics.ts).
+// Gemini не ответил или кончился бесплатный лимит — вопрос ищется среди готовых по словам. Ответы читаются вслух (Web Speech API).
 // «+ Задача» (или «/имя») — поручить задачу сотруднику (в том числе тренеру) на выбранный день; она приходит ему в «Задачи».
 // Деньги — только директору: управляющий и админ видят число своих оплат, без сумм.
 
-type Answer = { text: string; link?: [string, string] }
-type Q = { q: string; keys: RegExp; roles: string[]; run: (me: { id: string; role: string }) => Promise<Answer> }
+type Q = { q: string; topic?: string; keys: RegExp; roles: string[]; run: (me: { id: string; role: string }) => Promise<Answer> }
 type Person = { id: string; full_name: string; role: string; photo_url: string | null }
 const ROLE: Record<string, string> = { director: 'директор', manager: 'управляющий', admin: 'админ', sales: 'продажи', trainer: 'тренер' }
 
 const dayStart = () => `${today()}T00:00:00+05:00`
-const plural = (n: number, a: string, b: string, c: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c}`
-const first = (s: string) => s.split(' ').slice(0, 2).join(' ')
 const shiftDay = (d: string, n: number) => {
   const x = new Date(d + 'T12:00:00')
   x.setDate(x.getDate() + n)
   return x.toLocaleDateString('sv-SE')
-}
-async function names(ids: string[]) {
-  const u = [...new Set(ids.filter(Boolean))]
-  const r = u.length ? (must(await sb.rpc('staff_names', { p_ids: u })) as { id: string; full_name: string }[]) : []
-  return new Map(r.map((p) => [p.id, p.full_name]))
 }
 const by = (ids: string[], nm: Map<string, string>) => {
   const c = new Map<string, number>()
@@ -109,6 +103,7 @@ const QS: Q[] = [
   },
   {
     q: 'Кто не отметил занятия?',
+    topic: 'unmarked',
     keys: /отмет|посещ/i,
     roles: ['director', 'manager', 'admin'],
     run: async () => {
@@ -121,6 +116,7 @@ const QS: Q[] = [
   },
   {
     q: 'Кто давно не ходит?',
+    topic: 'absent',
     keys: /давно|не ход|перестал/i,
     roles: ['director', 'manager', 'admin'],
     run: async () => {
@@ -132,6 +128,7 @@ const QS: Q[] = [
   },
   {
     q: 'Кто сейчас на смене?',
+    topic: 'shifts',
     keys: /смен/i,
     roles: ['director', 'manager', 'admin'],
     run: async () => {
@@ -144,6 +141,7 @@ const QS: Q[] = [
   },
   {
     q: 'Задачи: что не выполнено?',
+    topic: 'tasks',
     keys: /задач|поруч|просроч/i,
     roles: ['director', 'manager', 'admin'],
     run: async (me) => {
@@ -164,7 +162,7 @@ export default function Helper() {
   const [open, setOpen] = useState(false)
   const path = useLocation().pathname
   useEffect(() => setOpen(false), [path]) // переход на другую страницу закрывает помощника
-  const [msgs, setMsgs] = useState<Msg[]>([{ who: 'b', text: 'Здравствуйте! Нажмите вопрос — соберу ответ по базе CRM. Чтобы поручить задачу, нажмите «+ Задача».' }])
+  const [msgs, setMsgs] = useState<Msg[]>([{ who: 'b', text: 'Здравствуйте! Спросите своими словами, например: «Сколько пробных было в декабре?». Или нажмите готовый вопрос. Чтобы поручить задачу, нажмите «+ Задача».' }])
   const [busy, setBusy] = useState(false)
   const [voice, setVoice] = useState(() => localStorage.getItem('helper-voice') !== 'off')
   const [text, setText] = useState('')
@@ -181,6 +179,8 @@ export default function Helper() {
     return (staff.data ?? []).filter((p) => !s || p.full_name.toLowerCase().split(' ').some((w) => w.startsWith(s)) || p.full_name.toLowerCase().includes(s))
   }, [text, find, picking, staff.data])
 
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => { end.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }) }, [msgs, busy, open]) // последний ответ всегда на виду
   const add = (m: Msg) => setMsgs((x) => [...x, m])
   const speak = (t: string) => { if (voice) speakAloud(t) }
   const say = (a: Answer) => { add({ who: 'b', ...a }); speak(a.text) }
@@ -214,17 +214,33 @@ export default function Helper() {
       setText('')
       return
     }
-    if (!t || t.startsWith('/')) return
+    if (!t || t.startsWith('/') || busy) return
     setText('')
+    const ready = qs.find((x) => x.q === t)
+    if (ready) return ask(ready)
     // деньги студии — только директору (как в остальной CRM)
     if (me.role !== 'director' && /денег|деньги|выручк|касс|сумм|зарплат|заработ/i.test(t)) {
       add({ who: 'u', text: t })
-      return say({ text: 'Деньги студии и зарплаты видит только директор. Могу подсказать про продажи, пробные, отметки и смены.' })
+      return say({ text: DENY })
     }
-    const q = qs.find((x) => x.keys.test(t))
-    if (q) return ask(q, t)
     add({ who: 'u', text: t })
-    say({ text: 'Этого вопроса я пока не знаю. Нажмите готовый вопрос ниже или нажмите «+ Задача», чтобы поручить.' })
+    setBusy(true)
+    const unknown = 'Этого я пока не знаю. Могу ответить про продажи, оплаты, пробные, посещаемость, продления, учеников и мерч.'
+    try {
+      const a = await askAi(t).catch((e: Error) => e)
+      if (a instanceof Error) {
+        // без ИИ: готовый вопрос по ключевым словам
+        const q = qs.find((x) => x.keys.test(t))
+        const r = q && (await q.run(me))
+        say(r ? { ...r, text: `${a.message}, отвечаю готовым вопросом «${q.q}». ${r.text}` } : { text: `${a.message}. Нажмите готовый вопрос ниже.` })
+      } else {
+        const q = qs.find((x) => x.topic === a.topic)
+        say((q ? await q.run(me) : await answer(a, me)) ?? { text: unknown })
+      }
+    } catch (e) {
+      say({ text: 'Не получилось собрать ответ: ' + (e instanceof Error ? e.message : String(e)) })
+    }
+    setBusy(false)
   }
   function toggleVoice() {
     const v = !voice
@@ -254,7 +270,7 @@ export default function Helper() {
                 ×
               </button>
             </header>
-            <div className="helper-msgs">
+            <div className="helper-msgs" ref={end}>
               {msgs.map((m, i) => (
                 <div key={i} className={'hm ' + m.who}>
                   {m.text}
