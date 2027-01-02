@@ -6,6 +6,7 @@ import { ROLE_LABEL, sb, type Role } from './lib/supabase'
 import GlobalSearch from './GlobalSearch'
 import ImportExcel from './pages/ImportExcel'
 import Helper from './Helper'
+import { marksSince } from './lib/refs'
 import { loadRace, leader, lastMonday } from './pages/WeekRace'
 
 // Меню зависит от роли. Пункты добавляются по мере готовности этапов — неработающих разделов нет.
@@ -100,7 +101,7 @@ export default function Layout() {
         next['/tasks'] = count ?? 0
       }
       if (me.role !== 'sales') {
-        let q = sb.from('lessons').select('id, starts_at, attendance(count)').gte('starts_at', new Date(Date.now() - 30 * 864e5).toISOString()).lt('starts_at', now).neq('status', 'cancelled')
+        let q = sb.from('lessons').select('id, starts_at, attendance(count)').gte('starts_at', marksSince()).lt('starts_at', now).neq('status', 'cancelled')
         if (me.role === 'trainer') q = q.eq('trainer_id', me.id)
         const { data } = await q
         const miss = ((data ?? []) as { id: string; starts_at: string; attendance: { count: number }[] }[]).filter((l) => !(l.attendance?.[0]?.count > 0))

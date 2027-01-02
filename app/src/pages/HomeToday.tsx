@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, fetchAll, State, money, TZ } from '../lib/ui'
-import { today } from '../lib/refs'
+import { today, marksSince } from '../lib/refs'
 import { LONG_SHIFT_H } from '../Layout'
 import { TodaySheet, WeekSheet, LessonsSheet, LeadsSheet, type Pay, type Lead, type SaleRow } from './HomeSheets'
 
@@ -34,7 +34,7 @@ export default function HomeToday() {
     const [branches, lessons, past, pays, trials, leadsToday, salesToday, students] = await Promise.all([
       sb.from('branches').select('id, name, address, hours').eq('is_active', true).order('name').then(must),
       sb.from('lessons').select(lessonSel).gte('starts_at', dayStart(t)).lt('starts_at', dayStart(shift(t, 1))).neq('status', 'cancelled').order('starts_at').then(must),
-      fetchAll<Les>((a, b) => sb.from('lessons').select(lessonSel).gte('starts_at', dayStart(shift(t, -30))).lt('starts_at', now).neq('status', 'cancelled').order('id').range(a, b)),
+      fetchAll<Les>((a, b) => sb.from('lessons').select(lessonSel).gte('starts_at', marksSince()).lt('starts_at', now).neq('status', 'cancelled').order('id').range(a, b)),
       fetchAll<Pay>((a, b) =>
         sb
           .from('payments')

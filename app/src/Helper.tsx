@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { sb } from './lib/supabase'
 import { useMe } from './lib/auth'
 import { money, must, act, useLoad, initials } from './lib/ui'
-import { today, thisMonth } from './lib/refs'
+import { today, thisMonth, marksSince } from './lib/refs'
 import { loadPlans } from './pages/Reminders'
 import { loadAbsent } from './pages/Absent'
 import { canListen, hush, listen, speak as speakAloud, unlock } from './lib/voice'
@@ -111,9 +111,9 @@ const QS: Q[] = [
     keys: /отмет|посещ/i,
     roles: ['director', 'manager', 'admin'],
     run: async () => {
-      const rows = must(await sb.from('lessons').select('trainer_id, attendance(count)').gte('starts_at', new Date(Date.now() - 30 * 864e5).toISOString()).lt('starts_at', new Date().toISOString()).neq('status', 'cancelled')) as { trainer_id: string; attendance: { count: number }[] }[]
+      const rows = must(await sb.from('lessons').select('trainer_id, attendance(count)').gte('starts_at', marksSince()).lt('starts_at', new Date().toISOString()).neq('status', 'cancelled')) as { trainer_id: string; attendance: { count: number }[] }[]
       const miss = rows.filter((l) => !(l.attendance?.[0]?.count > 0)).map((l) => l.trainer_id)
-      if (!miss.length) return { text: 'Все занятия за 30 дней отмечены.' }
+      if (!miss.length) return { text: `Занятий без отметок нет. Считаю с ${new Date(marksSince()).toLocaleDateString('ru-RU', { timeZone: 'Asia/Almaty' })}.` }
       const nm = await names(miss)
       return { text: `Без отметок ${plural(miss.length, 'занятие', 'занятия', 'занятий')} за 30 дней: ${by(miss, nm)}.`, link: ['/attendance', 'Открыть посещаемость'] }
     },

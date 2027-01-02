@@ -61,6 +61,10 @@ export function age(birth: string | null) {
 // Сегодня по Алматы, в каком бы поясе ни был браузер.
 export const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
 
+// Занятия без отметок считаются за 30 дней, но не раньше 4 января 2027: с этого дня начались занятия нового года (решение директора).
+const MARKS_FROM = Date.parse('2027-01-04T00:00:00+05:00')
+export const marksSince = () => new Date(Math.max(MARKS_FROM, Date.now() - 30 * 864e5)).toISOString()
+
 export const TRIAL_STATUS: Record<string, string> = {
   new: 'Новая заявка',
   contacted: 'Менеджер связался',

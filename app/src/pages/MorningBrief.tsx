@@ -1,7 +1,7 @@
 import { sb } from '../lib/supabase'
 import { useMe } from '../lib/auth'
 import { useLoad, must, fetchAll, State, money, act } from '../lib/ui'
-import { today } from '../lib/refs'
+import { today, marksSince } from '../lib/refs'
 import { speak } from '../lib/voice'
 
 const dayStart = (d: string) => new Date(`${d}T00:00:00+05:00`).toISOString()
@@ -20,7 +20,7 @@ export default function MorningBrief() {
       sb.from('sales').select('id', n).eq('status', 'active').not('manager_id', 'is', null).gte('created_at', a).lt('created_at', b), // без менеджера — импорт из таблицы
       sb.from('payments').select('amount, kind').gte('paid_at', a).lt('paid_at', b).then(must),
       sb.from('trial_leads').select('status').gte('trial_at', a).lt('trial_at', b).then(must),
-      fetchAll<Les>((x, z) => sb.from('lessons').select('id, trainer_id, trainer:profiles!lessons_trainer_id_fkey(full_name), attendance(count)').gte('starts_at', new Date(Date.now() - 30 * 864e5).toISOString()).lt('starts_at', now).neq('status', 'cancelled').order('id').range(x, z)),
+      fetchAll<Les>((x, z) => sb.from('lessons').select('id, trainer_id, trainer:profiles!lessons_trainer_id_fkey(full_name), attendance(count)').gte('starts_at', marksSince()).lt('starts_at', now).neq('status', 'cancelled').order('id').range(x, z)),
       sb.from('tasks').select('id', n).is('done_at', null).lt('due_at', now),
     ])
     if (sales.error) throw sales.error
