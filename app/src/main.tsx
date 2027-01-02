@@ -26,6 +26,7 @@ const checkBuild = async () => {
 }
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkBuild())
 setInterval(checkBuild, 5 * 60_000)
+window.addEventListener('check-build', checkBuild) // открыли помощника: он меняется чаще всего, старая страница его не понимает
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

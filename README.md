@@ -15,6 +15,7 @@ CRM студии кавказского танца DJIGIT TAU: филиалы, �
 | `supabase/migrations/` | Схема базы, права (RLS), триггеры, журнал — по порядку `0001…0025` |
 | `supabase/functions/admin-users` | Аккаунты сотрудников (создать, заблокировать, сбросить пароль) — только директор |
 | `supabase/functions/helper-ai` | Помощник: разбор вопроса через Gemini, секрет `GEMINI_API_KEY` |
+| `supabase/functions/helper-voice` | Помощник: запись голоса → текст через Gemini |
 | `supabase/functions/amocrm` | Интеграция amoCRM → CRM: OAuth, синхронизация, webhook — только директор и cron |
 | `supabase/first_director.sql` | Шаблон: создать первого директора в новом проекте |
 | `tests/` | Проверка прав через API (`rls.cjs`) и тестовые данные (`qa_setup.sql` / `qa_cleanup.sql`; тестовые фото удалять через Storage API) |
@@ -41,7 +42,7 @@ npm run publish              # проверка типов, сборка и ко
 ## Supabase (новый проект с нуля)
 
 1. Примените миграции из `supabase/migrations/` по порядку (SQL Editor или `supabase db push`). В `0007_amocrm.sql` замените адрес проекта в задаче cron на свой.
-2. Разверните функции: `supabase functions deploy admin-users`, `supabase functions deploy helper-ai` и `supabase functions deploy amocrm --no-verify-jwt` (amoCRM возвращается в функцию без входа; права функция проверяет сама).
+2. Разверните функции: `supabase functions deploy admin-users`, `supabase functions deploy helper-ai`, `supabase functions deploy helper-voice` и `supabase functions deploy amocrm --no-verify-jwt` (amoCRM возвращается в функцию без входа; права функция проверяет сама).
 3. Authentication → Sign In / Providers: выключите **Allow new users to sign up** (аккаунты создаёт только директор) и включите **Leaked password protection**.
 4. Создайте первого директора: `supabase/first_director.sql` (впишите email, имя и временный пароль). Дальше всё — из интерфейса.
 

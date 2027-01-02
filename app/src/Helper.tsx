@@ -7,7 +7,7 @@ import { today, thisMonth } from './lib/refs'
 import { loadPlans } from './pages/Reminders'
 import { loadAbsent } from './pages/Absent'
 import { canListen, hush, listen, speak as speakAloud, unlock } from './lib/voice'
-import { answer, askAi, names, first, plural, DENY, type Answer, type Prev, type Turn } from './helperTopics'
+import { answer, askAi, hearVoice, names, first, plural, DENY, type Answer, type Prev, type Turn } from './helperTopics'
 
 // Помощник (23.12): золотая кнопка с орлом у директора, управляющего, админа. Готовые вопросы работают без ИИ;
 // вопрос своими словами разбирает Gemini (функция helper-ai), а цифры всегда собирает CRM из базы (права те же: RLS, helperTopics.ts).
@@ -192,7 +192,7 @@ export default function Helper() {
   const add = (m: Msg) => setMsgs((x) => [...x, m])
   const prev = useRef<Prev | null>(null) // память разговора: «а в ноябре?»
   const chat = useRef<Turn[]>([]) // только советы, без цифр CRM
-  const [heard, setHeard] = useState<string | null>(null) // не null — слушаем
+  const [heard, setHeard] = useState<'wait' | 'hear' | 'read' | null>(null) // микрофон: ждём голос, слышим, распознаём
   const mic = useRef<ReturnType<typeof listen> | null>(null)
   const [talking, setTalking] = useState(false)
   const [silent, setSilent] = useState(false) // голос не начался
@@ -209,19 +209,32 @@ export default function Helper() {
   useEffect(() => {
     openNow.current = open
     if (open) return
-    mic.current?.cancel()
-    setHeard(null)
+    stopMic()
     hush()
     setTalking(false)
   }, [open])
   function startMic() {
     setTalking(false)
-    setHeard('')
-    mic.current = listen(setHeard, (said, error) => {
+    setHeard('wait')
+    const rec = listen(() => setHeard('hear'), async (audio, error) => {
+      if (!audio) {
+        setHeard(null)
+        return add({ who: 'b', text: error })
+      }
+      setHeard('read')
+      const said = await hearVoice(audio).catch((e: Error) => e)
+      if (mic.current !== rec) return // нажали «Отмена» или закрыли окно
       setHeard(null)
-      if (said) send(said)
-      else if (error) add({ who: 'b', text: error })
+      if (said instanceof Error) add({ who: 'b', text: `${said.message}. Вопрос можно написать текстом.` })
+      else if (said) send(said)
+      else add({ who: 'b', text: 'Не разобрал слова. Нажмите микрофон и скажите ещё раз.' })
     })
+    mic.current = rec
+  }
+  function stopMic() {
+    mic.current?.cancel()
+    mic.current = null
+    setHeard(null)
   }
   const say = (a: Answer) => { add({ who: 'b', ...a }); speak(a.text) }
   async function ask(q: Q, asked = q.q) {
@@ -303,7 +316,7 @@ export default function Helper() {
 
   return (
     <>
-      <button className="helper-fab" onClick={() => setOpen(true)} aria-label="Помощник">
+      <button className="helper-fab" onClick={() => { setOpen(true); window.dispatchEvent(new Event('check-build')) }} aria-label="Помощник">
         <img src="eagle.png" alt="" />
       </button>
       {open && (
@@ -353,12 +366,12 @@ export default function Helper() {
             </div>
             {heard !== null && (
               <div className="helper-mic">
-                <small role="status">Слушаю…</small>
-                <b>{heard || 'Говорите'}</b>
-                <span className="helper-bars big" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /><i /><i /></span>
+                <small role="status">{heard === 'read' ? 'Распознаю…' : heard === 'hear' ? 'Слышу вас' : 'Слушаю…'}</small>
+                <b>{heard === 'read' ? 'Секунду' : heard === 'hear' ? 'Замолчите — отправлю сам' : 'Говорите'}</b>
+                <span className={'helper-bars big' + (heard === 'wait' ? ' still' : '')} aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /><i /><i /></span>
                 <div>
-                  <button className="btn ghost" onClick={() => { mic.current?.cancel(); setHeard(null) }}>Отмена</button>
-                  <button className="btn rec" onClick={() => mic.current?.stop()} aria-label="Закончить и отправить"><Mic size={32} /></button>
+                  <button className="btn ghost" onClick={stopMic}>Отмена</button>
+                  <button className="btn rec" onClick={() => mic.current?.stop()} disabled={heard === 'read'} aria-label="Закончить и отправить"><Mic size={32} /></button>
                 </div>
               </div>
             )}

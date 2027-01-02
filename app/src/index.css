@@ -759,6 +759,7 @@ body { font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
 .helper-bars.big { gap: 5px; height: 42px; }
 .helper-bars i { width: 3px; height: 100%; border-radius: 3px; background: var(--gold); animation: helper-bar .9s ease-in-out infinite alternate; }
 .helper-bars.big i { width: 5px; }
+.helper-bars.still i { animation: none; transform: scaleY(.25); }
 .helper-bars i:nth-child(2n) { animation-delay: -.5s; }
 .helper-bars i:nth-child(3n) { animation-delay: -.8s; }
 @keyframes helper-bar { from { transform: scaleY(.25); } to { transform: scaleY(1); } }

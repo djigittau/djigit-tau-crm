@@ -57,45 +57,104 @@ export function hush() {
   if (synth?.speaking || synth?.pending) synth.cancel() // лишний cancel в Safari глушит следующую фразу
 }
 
-// Речь в текст — распознавание телефона или браузера (Chrome, Safari). Нет его — микрофон не показываем.
-type Rec = { lang: string; interimResults: boolean; start(): void; stop(): void; abort(): void; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onerror: (e: { error: string }) => void; onend: () => void }
-const Recognition = ((w) => w.SpeechRecognition ?? w.webkitSpeechRecognition)(window as unknown as Record<string, (new () => Rec) | undefined>)
-export const canListen = !!Recognition
+// Микрофон: пишем звук сами (WAV 16 кГц) — так он работает в любом браузере, а не только там, где есть распознавание речи.
+const RATE = 16000
+const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+export const canListen = !!AC && !!navigator.mediaDevices?.getUserMedia
 
-/** Слушает одну фразу. onEnd: текст, либо error — что сказать человеку ('' — он сам отменил). */
-export function listen(onText: (t: string) => void, onEnd: (text: string, error: string) => void) {
+/** base64 WAV, 16 бит, моно. Частоту снижаем усреднением соседних отсчётов. */
+function wav(chunks: Float32Array[], rate: number) {
+  const all = new Float32Array(chunks.reduce((t, c) => t + c.length, 0))
+  let at = 0
+  for (const c of chunks) {
+    all.set(c, at)
+    at += c.length
+  }
+  const step = rate / RATE
+  const n = Math.floor(all.length / step)
+  const v = new DataView(new ArrayBuffer(44 + n * 2))
+  const str = (o: number, x: string) => [...x].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)))
+  str(0, 'RIFF')
+  v.setUint32(4, 36 + n * 2, true)
+  str(8, 'WAVEfmt ')
+  v.setUint32(16, 16, true)
+  v.setUint16(20, 1, true)
+  v.setUint16(22, 1, true)
+  v.setUint32(24, RATE, true)
+  v.setUint32(28, RATE * 2, true)
+  v.setUint16(32, 2, true)
+  v.setUint16(34, 16, true)
+  str(36, 'data')
+  v.setUint32(40, n * 2, true)
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor(i * step)
+    const b = Math.max(a + 1, Math.floor((i + 1) * step))
+    let sum = 0
+    for (let k = a; k < b; k++) sum += all[k]
+    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sum / (b - a))) * 32767, true)
+  }
+  const bytes = new Uint8Array(v.buffer)
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  return btoa(out)
+}
+
+/** Пишет одну фразу: сама заканчивает после паузы. onHear — услышали голос; onEnd: запись либо error — что сказать человеку. Звать по нажатию. */
+export function listen(onHear: () => void, onEnd: (audio: string, error: string) => void) {
   hush()
   unlock()
-  const r = new Recognition!()
-  let text = ''
-  let error = ''
+  const ctx = new AC!()
+  void ctx.resume() // Safari: только внутри нажатия
+  const chunks: Float32Array[] = []
+  let stream: MediaStream | null = null
   let done = false
-  const finish = () => {
-    if (!done) onEnd(text.trim(), error)
+  let total = 0 // секунд записи
+  let quiet = 0 // секунд тишины после голоса
+  let loud = 0 // секунд голоса
+  let floor = 0.01 // уровень шума в комнате
+  const close = () => {
     done = true
+    stream?.getTracks().forEach((t) => t.stop())
+    void ctx.close().catch(() => {})
   }
-  r.lang = 'ru-RU'
-  r.interimResults = true
-  r.onresult = (e) => onText((text = Array.from(e.results, (x) => x[0].transcript).join(' ')))
-  r.onerror = (e) => {
-    text = ''
-    error = e.error === 'not-allowed' ? 'Микрофон не разрешён. Разрешите его для этого сайта в настройках браузера.' : e.error === 'no-speech' ? 'Ничего не расслышал. Нажмите микрофон и скажите ещё раз.' : e.error === 'aborted' ? '' : 'Распознавание речи сейчас недоступно. Напишите вопрос текстом.'
+  const finish = (error = '', force = false) => {
+    if (done) return
+    const rate = ctx.sampleRate
+    close()
+    const ok = !error && total > 0.4 && (force || loud > 0.2)
+    onEnd(ok ? wav(chunks, rate) : '', error || (ok ? '' : 'Ничего не расслышал. Нажмите микрофон и скажите ещё раз.'))
   }
-  r.onend = () => {
-    if (!text && !error) error = 'Ничего не расслышал. Нажмите микрофон и скажите ещё раз.'
-    finish()
-  }
-  try {
-    r.start()
-  } catch {
-    error = 'Распознавание речи сейчас недоступно. Напишите вопрос текстом.'
-    finish()
-  }
-  return {
-    stop: () => r.stop(),
-    cancel: () => {
-      done = true
-      r.abort()
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(
+    (s) => {
+      stream = s
+      if (done) return s.getTracks().forEach((t) => t.stop()) // успели нажать «Отмена»
+      // shortcut: ScriptProcessor устарел, но есть во всех Safari; AudioWorklet — если его уберут
+      const node = ctx.createScriptProcessor(4096, 1, 1)
+      node.onaudioprocess = (e) => {
+        if (done) return
+        const x = e.inputBuffer.getChannelData(0)
+        chunks.push(new Float32Array(x))
+        const sec = x.length / ctx.sampleRate
+        total += sec
+        const level = Math.sqrt(x.reduce((t, v) => t + v * v, 0) / x.length)
+        floor = Math.min(Math.max(level, 0.002), floor * 1.02)
+        if (level > Math.max(0.01, floor * 3)) {
+          loud += sec
+          quiet = 0
+          if (loud > 0.2) onHear()
+        } else if (loud > 0.2) quiet += sec
+        if (quiet > 1.5 || total > 20) finish()
+        else if (total > 7 && loud <= 0.2) finish()
+      }
+      ctx.createMediaStreamSource(s).connect(node)
+      node.connect(ctx.destination)
+      void ctx.resume()
     },
+    (e: Error) => finish(e.name === 'NotAllowedError' ? 'Микрофон не разрешён. Разрешите его для этого сайта в настройках браузера.' : 'Микрофон не найден или занят другим приложением. Напишите вопрос текстом.'),
+  )
+  return {
+    /** Закончить и отправить, не дожидаясь паузы. */
+    stop: () => finish('', true),
+    cancel: close,
   }
 }

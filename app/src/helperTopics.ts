@@ -31,6 +31,14 @@ export async function askAi(q: string, prev: Prev | null, chat: Turn[]): Promise
       names: same && !a.names.length && (a.topic === prev!.topic) ? who : a.names,
     }
   }
+  return refuse(error)
+}
+/** Запись вопроса → текст. Пустая строка — речи не разобрать. */
+export async function hearVoice(audio: string): Promise<string> {
+  const { data, error } = await sb.functions.invoke('helper-voice', { body: { audio } })
+  return error ? refuse(error) : data.text
+}
+async function refuse(error: unknown): Promise<never> {
   const msg = await (error as { context?: Response }).context?.json?.().then((r: { error?: string }) => r.error, () => null)
   throw new Error(msg ?? 'Нет связи с помощником')
 }
