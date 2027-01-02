@@ -6,8 +6,8 @@ import { money, must, act, useLoad, initials } from './lib/ui'
 import { today, thisMonth } from './lib/refs'
 import { loadPlans } from './pages/Reminders'
 import { loadAbsent } from './pages/Absent'
-import { speak as speakAloud } from './lib/voice'
-import { answer, askAi, names, first, plural, DENY, type Answer } from './helperTopics'
+import { canListen, hush, listen, speak as speakAloud } from './lib/voice'
+import { answer, askAi, names, first, plural, DENY, type Answer, type Prev } from './helperTopics'
 
 // Помощник (23.12): золотая кнопка с орлом у директора, управляющего, админа. Готовые вопросы работают без ИИ;
 // вопрос своими словами разбирает Gemini (функция helper-ai), а цифры всегда собирает CRM из базы (права те же: RLS, helperTopics.ts).
@@ -15,7 +15,7 @@ import { answer, askAi, names, first, plural, DENY, type Answer } from './helper
 // «+ Задача» (или «/имя») — поручить задачу сотруднику (в том числе тренеру) на выбранный день; она приходит ему в «Задачи».
 // Деньги — только директору: управляющий и админ видят число своих оплат, без сумм.
 
-type Q = { q: string; topic?: string; keys: RegExp; roles: string[]; run: (me: { id: string; role: string }) => Promise<Answer> }
+type Q = { q: string; topic?: string; like?: Prev['topic']; keys: RegExp; roles: string[]; run: (me: { id: string; role: string }) => Promise<Answer> }
 type Person = { id: string; full_name: string; role: string; photo_url: string | null }
 const ROLE: Record<string, string> = { director: 'директор', manager: 'управляющий', admin: 'админ', sales: 'продажи', trainer: 'тренер' }
 
@@ -34,6 +34,7 @@ const by = (ids: string[], nm: Map<string, string>) => {
 const QS: Q[] = [
   {
     q: 'Сколько продаж сегодня?',
+    like: 'sales',
     keys: /продаж|продал|абонемент|купил/i,
     roles: ['director', 'manager', 'admin'],
     run: async () => {
@@ -60,6 +61,7 @@ const QS: Q[] = [
   },
   {
     q: 'Сколько денег пришло сегодня?',
+    like: 'money',
     keys: /денег|деньги|выручк|касс|сумм/i,
     roles: ['director'],
     run: async () => {
@@ -80,6 +82,7 @@ const QS: Q[] = [
   },
   {
     q: 'Как пробные сегодня?',
+    like: 'trials',
     keys: /пробн/i,
     roles: ['director', 'manager', 'admin'],
     run: async () => {
@@ -93,6 +96,7 @@ const QS: Q[] = [
   },
   {
     q: 'Сколько новых заявок сегодня?',
+    like: 'leads',
     keys: /заявк|нов/i,
     roles: ['director', 'manager', 'admin'],
     run: async () => {
@@ -154,6 +158,10 @@ const QS: Q[] = [
   },
 ]
 
+const Mic = ({ size = 22 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3" /></svg>
+)
+
 type Msg = { who: 'u' | 'b'; text: string; link?: [string, string] }
 
 export default function Helper() {
@@ -162,7 +170,7 @@ export default function Helper() {
   const [open, setOpen] = useState(false)
   const path = useLocation().pathname
   useEffect(() => setOpen(false), [path]) // переход на другую страницу закрывает помощника
-  const [msgs, setMsgs] = useState<Msg[]>([{ who: 'b', text: 'Здравствуйте! Спросите своими словами, например: «Сколько пробных было в декабре?». Или нажмите готовый вопрос. Чтобы поручить задачу, нажмите «+ Задача».' }])
+  const [msgs, setMsgs] = useState<Msg[]>([{ who: 'b', text: 'Здравствуйте! Спросите голосом или текстом, например: «Сколько пробных было в декабре?». Или нажмите готовый вопрос. Чтобы поручить задачу, нажмите «+ Задача».' }])
   const [busy, setBusy] = useState(false)
   const [voice, setVoice] = useState(() => localStorage.getItem('helper-voice') !== 'off')
   const [text, setText] = useState('')
@@ -182,11 +190,38 @@ export default function Helper() {
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => { end.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }) }, [msgs, busy, open]) // последний ответ всегда на виду
   const add = (m: Msg) => setMsgs((x) => [...x, m])
-  const speak = (t: string) => { if (voice) speakAloud(t) }
+  const prev = useRef<Prev | null>(null) // память разговора: «а в ноябре?»
+  const [heard, setHeard] = useState<string | null>(null) // не null — слушаем
+  const mic = useRef<ReturnType<typeof listen> | null>(null)
+  const [talking, setTalking] = useState(false)
+  const speak = (t: string) => {
+    if (!voice || !openNow.current) return
+    setTalking(true)
+    speakAloud(t, () => setTalking(false))
+  }
+  const openNow = useRef(open)
+  useEffect(() => {
+    openNow.current = open
+    if (open) return
+    mic.current?.cancel()
+    setHeard(null)
+    hush()
+    setTalking(false)
+  }, [open])
+  function startMic() {
+    setTalking(false)
+    setHeard('')
+    mic.current = listen(setHeard, (said, error) => {
+      setHeard(null)
+      if (said) send(said)
+      else if (error) add({ who: 'b', text: error })
+    })
+  }
   const say = (a: Answer) => { add({ who: 'b', ...a }); speak(a.text) }
   async function ask(q: Q, asked = q.q) {
     if (busy) return
     setBusy(true)
+    prev.current = q.like ? { topic: q.like, from: today(), to: today() } : null
     add({ who: 'u', text: asked })
     try {
       say(await q.run(me))
@@ -201,8 +236,8 @@ export default function Helper() {
     setPicking(false)
     setFind('')
   }
-  async function send() {
-    const t = text.trim()
+  async function send(said = text) {
+    const t = said.trim()
     if (to) {
       if (!t) return
       const due = new Date(`${day}T${time}:00+05:00`).toISOString()
@@ -227,13 +262,14 @@ export default function Helper() {
     setBusy(true)
     const unknown = 'Этого я пока не знаю. Могу ответить про продажи, оплаты, пробные, посещаемость, продления, учеников и мерч.'
     try {
-      const a = await askAi(t).catch((e: Error) => e)
+      const a = await askAi(t, prev.current).catch((e: Error) => e)
       if (a instanceof Error) {
         // без ИИ: готовый вопрос по ключевым словам
         const q = qs.find((x) => x.keys.test(t))
         const r = q && (await q.run(me))
         say(r ? { ...r, text: `${a.message}, отвечаю готовым вопросом «${q.q}». ${r.text}` } : { text: `${a.message}. Нажмите готовый вопрос ниже.` })
       } else {
+        if (a.topic !== 'unknown') prev.current = a
         const q = qs.find((x) => x.topic === a.topic)
         say((q ? await q.run(me) : await answer(a, me)) ?? { text: unknown })
       }
@@ -246,7 +282,10 @@ export default function Helper() {
     const v = !voice
     setVoice(v)
     localStorage.setItem('helper-voice', v ? 'on' : 'off')
-    if (!v) try { speechSynthesis.cancel() } catch { /* нет голоса */ }
+    if (!v) {
+      hush()
+      setTalking(false)
+    }
   }
 
   return (
@@ -274,6 +313,13 @@ export default function Helper() {
               {msgs.map((m, i) => (
                 <div key={i} className={'hm ' + m.who}>
                   {m.text}
+                  {talking && m.who === 'b' && i === msgs.length - 1 && (
+                    <div className="helper-say">
+                      <span className="helper-bars" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+                      Говорю…
+                      <button className="link" onClick={() => { hush(); setTalking(false) }}>Остановить</button>
+                    </div>
+                  )}
                   {m.link && (
                     <div>
                       <button className="btn ghost sm" onClick={() => { setOpen(false); go(m.link![0]) }}>
@@ -285,7 +331,18 @@ export default function Helper() {
               ))}
               {busy && <div className="hm b muted">Собираю…</div>}
             </div>
-            {!to && !slash && (
+            {heard !== null && (
+              <div className="helper-mic">
+                <small role="status">Слушаю…</small>
+                <b>{heard || 'Говорите'}</b>
+                <span className="helper-bars big" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /><i /><i /></span>
+                <div>
+                  <button className="btn ghost" onClick={() => { mic.current?.cancel(); setHeard(null) }}>Отмена</button>
+                  <button className="btn rec" onClick={() => mic.current?.stop()} aria-label="Закончить и отправить"><Mic size={32} /></button>
+                </div>
+              </div>
+            )}
+            {heard === null && !to && !slash && (
               <div className="helper-qs">
                 <button className="go" onClick={() => setPicking(true)}>
                   + Задача
@@ -329,7 +386,7 @@ export default function Helper() {
                 </div>
               </div>
             )}
-            <form className="helper-inp" onSubmit={(e) => { e.preventDefault(); send() }}>
+            {heard === null && <form className="helper-inp" onSubmit={(e) => { e.preventDefault(); send() }}>
               <input
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -337,10 +394,16 @@ export default function Helper() {
                 aria-label="Сообщение помощнику"
                 autoFocus
               />
-              <button className="btn" type="submit" disabled={busy || (!!to && !text.trim())} aria-label="Отправить">
-                →
-              </button>
-            </form>
+              {canListen && !to && !text ? (
+                <button className="btn" type="button" onClick={startMic} disabled={busy} aria-label="Спросить голосом">
+                  <Mic />
+                </button>
+              ) : (
+                <button className="btn" type="submit" disabled={busy || (!!to && !text.trim())} aria-label="Отправить">
+                  →
+                </button>
+              )}
+            </form>}
           </section>
         </div>
       )}

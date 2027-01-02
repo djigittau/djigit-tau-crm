@@ -6,6 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'] // второй — если первый снят или исчерпан: лимит у каждой модели свой
 const TOPICS = ['money', 'expenses', 'payments', 'sales', 'trials', 'leads', 'attendance', 'renewals', 'unpaid', 'students', 'student', 'merch', 'stock', 'absent', 'unmarked', 'shifts', 'tasks', 'unknown']
+const BY = ['none', 'branch', 'person', 'size']
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -89,9 +90,12 @@ unknown — всё остальное, просьбы что-то изменит
 from, to — период включительно, ГГГГ-ММ-ДД. Назван месяц, неделя или день — заполни обязательно для любого topic. Период не назван — пустые строки. Месяц без года — ближайший прошедший или текущий. Неделя начинается с понедельника.
 branch — филиал из списка, если назван. by — branch, если просят по филиалам или сравнить филиалы; person, если по людям; size, если мерч по размерам; иначе none.
 item — товар из списка, если назван. size — размер, если назван. Не названо — пустая строка.
+follow — true, если дан предыдущий вопрос и новый его продолжает или уточняет («а в ноябре?», «а по Айнабулаку?», «а пробных?»). Тогда всё, что в новом вопросе не названо, возьми из предыдущего. Самостоятельный вопрос — follow false, и предыдущий не учитывай.
 Пример: «сколько футболок 130 продали в декабре» — topic merch, from и to — весь декабрь, by none, item Футболка, size 130.`
 
 const MONTHS = ['январ', 'феврал', 'март', 'апрел', 'ма[йяею](?!\\p{L})', 'июн', 'июл', 'август', 'сентябр', 'октябр', 'ноябр', 'декабр'].map((m) => new RegExp(`(?<!\\p{L})${m}`, 'u'))
+// deno-lint-ignore no-explicit-any
+const one = (list: string[], v: any): string | null => list.find((x) => low(x) === low(String(v ?? ''))) ?? null
 const day = (v: unknown) => (typeof v === 'string' && /^20\d\d-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v) ? v : null)
 
 Deno.serve(async (req) => {
@@ -106,7 +110,8 @@ Deno.serve(async (req) => {
   const { data: me } = await admin.from('profiles').select('role, status').eq('id', u.user.id).maybeSingle()
   if (me?.status !== 'active' || !['director', 'manager', 'admin'].includes(me.role)) return fail('Помощник вам недоступен', 403)
 
-  const q = String((await req.json().catch(() => ({})))?.q ?? '').trim()
+  const input = await req.json().catch(() => null)
+  const q = String(input?.q ?? '').trim()
   if (!q || q.length > 300) return fail('Вопрос должен быть от 1 до 300 знаков')
   const key = Deno.env.get('GEMINI_API_KEY') ?? Deno.env.get('Gimine key') // ключ сохранён под вторым именем
   if (!key) return fail('Ключ Gemini не задан', 503)
@@ -119,18 +124,22 @@ Deno.serve(async (req) => {
   const keep = new Set([...branches, ...items].flatMap((n) => low(n).match(/\p{L}{3,}/gu) ?? []).flatMap(stems))
   const { text, found } = mask(q, names, keep)
 
+  // Прошлый вопрос приходит уже разобранным: пропускаем только известные значения, без имён и своего текста.
+  const p = input?.prev
+  const prev = p && TOPICS.includes(p.topic) ? JSON.stringify({ topic: p.topic, from: day(p.from) ?? '', to: day(p.to) ?? '', branch: one(branches, p.branch) ?? '', by: one(BY, p.by) ?? 'none', item: one(items, p.item) ?? '', size: /^[\p{L}\d]{1,10}$/u.test(p.size ?? '') ? p.size : '' }) : 'нет'
+
   const now = new Date()
   const today = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Almaty' })
   const weekday = now.toLocaleDateString('ru-RU', { timeZone: 'Asia/Almaty', weekday: 'long' })
   const S = { type: 'STRING' }
   const body = JSON.stringify({
-    systemInstruction: { parts: [{ text: `${RULES}\nСегодня ${today}, ${weekday}.\nФилиалы: ${branches.join(', ')}.\nТовары: ${items.join(', ')}.` }] },
+    systemInstruction: { parts: [{ text: `${RULES}\nСегодня ${today}, ${weekday}.\nФилиалы: ${branches.join(', ')}.\nТовары: ${items.join(', ')}.\nПредыдущий вопрос: ${prev}.` }] },
     contents: [{ role: 'user', parts: [{ text }] }],
     generationConfig: {
       temperature: 0,
       maxOutputTokens: 400,
       responseMimeType: 'application/json',
-      responseSchema: { type: 'OBJECT', required: ['topic', 'from', 'to', 'branch', 'by', 'item', 'size'], properties: { topic: { ...S, enum: TOPICS }, from: S, to: S, branch: S, by: { ...S, enum: ['none', 'branch', 'person', 'size'] }, item: S, size: S } },
+      responseSchema: { type: 'OBJECT', required: ['topic', 'from', 'to', 'branch', 'by', 'item', 'size', 'follow'], properties: { topic: { ...S, enum: TOPICS }, from: S, to: S, branch: S, by: { ...S, enum: BY }, item: S, size: S, follow: { type: 'BOOLEAN' } } },
     },
   })
   let limit = '' // '' — не в лимите дело
@@ -154,7 +163,6 @@ Deno.serve(async (req) => {
         from = new Date(Date.UTC(year, named[0] - 1, 1)).toISOString().slice(0, 10)
         to = new Date(Date.UTC(year, named[0], 0)).toISOString().slice(0, 10)
       }
-      const one = (list: string[], v: unknown) => list.find((x) => low(x) === low(String(v ?? ''))) ?? null
       return reply({
         topic: TOPICS.includes(a.topic) ? a.topic : 'unknown',
         ...(from && to && from <= to ? { from, to } : { from: null, to: null }),
@@ -163,6 +171,7 @@ Deno.serve(async (req) => {
         item: one(items, a.item),
         size: String(a.size ?? '').trim().slice(0, 10) || null,
         names: found,
+        follow: prev !== 'нет' && a.follow === true,
         sent: text, // что ушло в Google
       })
     } catch (e) {

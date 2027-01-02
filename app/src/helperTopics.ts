@@ -6,13 +6,28 @@ import { loadFinance, finRow } from './pages/Finance'
 // Отчёты помощника. Функция helper-ai (Gemini) говорит только, какой отчёт нужен и за какой период;
 // цифры берутся здесь из базы под правами сотрудника (RLS), текст ответа собирает сама CRM.
 export type Answer = { text: string; link?: [string, string] }
-export type Ask = { topic: string; from: string | null; to: string | null; branch: string | null; by: 'branch' | 'person' | 'size' | null; item: string | null; size: string | null; names: string[][]; sent: string }
+export type Ask = { topic: string; from: string | null; to: string | null; branch: string | null; by: 'branch' | 'person' | 'size' | null; item: string | null; size: string | null; names: string[][]; follow: boolean; sent: string }
 type Me = { id: string; role: string }
 type Ctx = { p: Period; when: string; bid: string | null; bname: (id: string | null) => string; me: Me; boss: boolean }
 
-export async function askAi(q: string): Promise<Ask> {
-  const { data, error } = await sb.functions.invoke('helper-ai', { body: { q } })
-  if (!error) return data
+export type Prev = Pick<Ask, 'topic' | 'from' | 'to'> & Partial<Ask>
+/** prev — прошлый разобранный вопрос: «а в ноябре?» продолжает его. Имена из него в Google не уходят, их добавляем здесь. */
+export async function askAi(q: string, prev: Prev | null): Promise<Ask> {
+  // Продолжение — только короткий вопрос или с «а», «и», «теперь». Полный вопрос старый филиал и месяц не наследует.
+  if (!/^(а|и|ну|но|теперь|ещ[её]|только)\s/i.test(q) && q.split(/\s+/).length > 2) prev = null
+  if (prev && /всего|всем|всей|все филиал|в целом/i.test(q)) prev = { ...prev, branch: null }
+  const { names: who = [], sent: _sent, follow: _follow, ...known } = prev ?? {}
+  const { data, error } = await sb.functions.invoke('helper-ai', { body: { q, prev: prev && known } })
+  if (!error) {
+    const a = data as Ask
+    const same = a.follow && prev ? prev : null
+    return {
+      ...a,
+      // Модель иногда сама придумывает период. Если в вопросе о времени ни слова, её даты не берём.
+      ...(TIME.test(a.sent) ? {} : { from: same?.from ?? null, to: same?.to ?? null }),
+      names: same && !a.names.length && (a.topic === prev!.topic) ? who : a.names,
+    }
+  }
   const msg = await (error as { context?: Response }).context?.json?.().then((r: { error?: string }) => r.error, () => null)
   throw new Error(msg ?? 'Нет связи с помощником')
 }
@@ -249,22 +264,19 @@ const RUN: Record<string, { roles: string[]; run: (a: Ask, c: Ctx) => Promise<An
 
 export const DENY = 'Деньги студии и зарплаты видит только директор. Могу подсказать про продажи, пробные, отметки и смены.'
 
-// Модель иногда сама придумывает период. Если в вопросе о времени ни слова, её даты не берём.
 const TIME = /сегодня|вчера|завтра|недел|месяц|год|квартал|ден[ьё]|дня|дней|числ|понедел|вторн|сред[ауы]|четверг|пятниц|суббот|воскрес|январ|феврал|март|апрел|ма[йяею](?![а-я])|июн|июл|август|сентябр|октябр|ноябр|декабр|зим|весн|лет[оаеу]|осен|прошл|последн|20\d\d|\d[./-]\d/i
 
 /** Ответ на разобранный вопрос; null — такого отчёта здесь нет (готовый вопрос или «не знаю»). */
 export async function answer(a: Ask, me: Me): Promise<Answer | null> {
-  if (!TIME.test(a.sent)) a = { ...a, from: null, to: null }
   const r = RUN[a.topic]
   if (!r) return null
   if (!r.roles.includes(me.role)) return { text: a.topic === 'money' || a.topic === 'expenses' ? DENY : 'Этот раздел вам не открыт.' }
   const boss = me.role === 'director'
   const branches = await loadBranches()
   const bid = branches.find((b) => b.name === a.branch)?.id ?? null
-  if (bid && !boss) {
-    const mine = must(await sb.from('employee_branches').select('branch_id').eq('profile_id', me.id)) as { branch_id: string }[]
-    if (!mine.some((x) => x.branch_id === bid)) return { text: `Филиал ${a.branch} вам не назначен, его данных я не вижу.` }
-  }
+  // Чужие филиалы база может и не показать: тогда честно отказать, а не посчитать по своим.
+  const mine = boss ? [] : (must(await sb.from('employee_branches').select('branch_id').eq('profile_id', me.id)) as { branch_id: string }[])
+  if (a.branch && (!bid || (!boss && !mine.some((x) => x.branch_id === bid)))) return { text: `Филиал ${a.branch} вам не назначен, его данных я не вижу.` }
   // Период не назван: для мерча — за всё время, для остального — текущий месяц.
   const all = !a.from && a.topic === 'merch'
   const p = a.from && a.to ? { from: a.from, to: a.to } : all ? { from: CRM_START, to: today() } : thisPeriod()
