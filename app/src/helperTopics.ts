@@ -6,20 +6,23 @@ import { loadFinance, finRow } from './pages/Finance'
 // Отчёты помощника. Функция helper-ai (Gemini) говорит только, какой отчёт нужен и за какой период;
 // цифры берутся здесь из базы под правами сотрудника (RLS), текст ответа собирает сама CRM.
 export type Answer = { text: string; link?: [string, string] }
-export type Ask = { topic: string; from: string | null; to: string | null; branch: string | null; by: 'branch' | 'person' | 'size' | null; item: string | null; size: string | null; names: string[][]; follow: boolean; sent: string }
+export type Ask = { topic: string; from: string | null; to: string | null; branch: string | null; by: 'branch' | 'person' | 'size' | null; item: string | null; size: string | null; names: string[][]; follow: boolean; advice: string | null; sent: string }
 type Me = { id: string; role: string }
 type Ctx = { p: Period; when: string; bid: string | null; bname: (id: string | null) => string; me: Me; boss: boolean }
 
 export type Prev = Pick<Ask, 'topic' | 'from' | 'to'> & Partial<Ask>
 /** prev — прошлый разобранный вопрос: «а в ноябре?» продолжает его. Имена из него в Google не уходят, их добавляем здесь. */
-export async function askAi(q: string, prev: Prev | null): Promise<Ask> {
+export type Turn = { who: 'u' | 'b'; text: string }
+/** chat — переписка о советах. Ответы с цифрами CRM в неё не кладём: она уходит в Google. */
+export async function askAi(q: string, prev: Prev | null, chat: Turn[]): Promise<Ask> {
   // Продолжение — только короткий вопрос или с «а», «и», «теперь». Полный вопрос старый филиал и месяц не наследует.
-  if (!/^(а|и|ну|но|теперь|ещ[её]|только)\s/i.test(q) && q.split(/\s+/).length > 2) prev = null
+  if (prev?.topic !== 'advice' && !/^(а|и|ну|но|теперь|ещ[её]|только)\s/i.test(q) && q.split(/\s+/).length > 2) prev = null
   if (prev && /всего|всем|всей|все филиал|в целом/i.test(q)) prev = { ...prev, branch: null }
-  const { names: who = [], sent: _sent, follow: _follow, ...known } = prev ?? {}
-  const { data, error } = await sb.functions.invoke('helper-ai', { body: { q, prev: prev && known } })
+  const { names: who = [], sent: _sent, advice: _advice, follow: _follow, ...known } = prev ?? {}
+  const { data, error } = await sb.functions.invoke('helper-ai', { body: { q, prev: prev && known, chat } })
   if (!error) {
     const a = data as Ask
+    if (a.advice) return { ...a, advice: a.advice.replace(/\[(ИМЯ|ТЕЛЕФОН)\]/g, (_, w: string) => `(${w.toLowerCase()})`) }
     const same = a.follow && prev ? prev : null
     return {
       ...a,

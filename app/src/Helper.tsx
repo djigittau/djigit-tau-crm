@@ -7,7 +7,7 @@ import { today, thisMonth } from './lib/refs'
 import { loadPlans } from './pages/Reminders'
 import { loadAbsent } from './pages/Absent'
 import { canListen, hush, listen, speak as speakAloud } from './lib/voice'
-import { answer, askAi, names, first, plural, DENY, type Answer, type Prev } from './helperTopics'
+import { answer, askAi, names, first, plural, DENY, type Answer, type Prev, type Turn } from './helperTopics'
 
 // Помощник (23.12): золотая кнопка с орлом у директора, управляющего, админа. Готовые вопросы работают без ИИ;
 // вопрос своими словами разбирает Gemini (функция helper-ai), а цифры всегда собирает CRM из базы (права те же: RLS, helperTopics.ts).
@@ -162,7 +162,7 @@ const Mic = ({ size = 22 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3" /></svg>
 )
 
-type Msg = { who: 'u' | 'b'; text: string; link?: [string, string] }
+type Msg = { who: 'u' | 'b'; text: string; advice?: boolean; link?: [string, string] }
 
 export default function Helper() {
   const me = useMe()
@@ -170,7 +170,7 @@ export default function Helper() {
   const [open, setOpen] = useState(false)
   const path = useLocation().pathname
   useEffect(() => setOpen(false), [path]) // переход на другую страницу закрывает помощника
-  const [msgs, setMsgs] = useState<Msg[]>([{ who: 'b', text: 'Здравствуйте! Спросите голосом или текстом, например: «Сколько пробных было в декабре?». Или нажмите готовый вопрос. Чтобы поручить задачу, нажмите «+ Задача».' }])
+  const [msgs, setMsgs] = useState<Msg[]>([{ who: 'b', text: 'Здравствуйте! Спросите голосом или текстом, например: «Сколько пробных было в декабре?». Или попросите совет: «Как привлечь новых учеников?». Чтобы поручить задачу, нажмите «+ Задача».' }])
   const [busy, setBusy] = useState(false)
   const [voice, setVoice] = useState(() => localStorage.getItem('helper-voice') !== 'off')
   const [text, setText] = useState('')
@@ -191,6 +191,7 @@ export default function Helper() {
   useEffect(() => { end.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }) }, [msgs, busy, open]) // последний ответ всегда на виду
   const add = (m: Msg) => setMsgs((x) => [...x, m])
   const prev = useRef<Prev | null>(null) // память разговора: «а в ноябре?»
+  const chat = useRef<Turn[]>([]) // только советы, без цифр CRM
   const [heard, setHeard] = useState<string | null>(null) // не null — слушаем
   const mic = useRef<ReturnType<typeof listen> | null>(null)
   const [talking, setTalking] = useState(false)
@@ -260,14 +261,19 @@ export default function Helper() {
     }
     add({ who: 'u', text: t })
     setBusy(true)
-    const unknown = 'Этого я пока не знаю. Могу ответить про продажи, оплаты, пробные, посещаемость, продления, учеников и мерч.'
+    const unknown = 'Этого я пока не знаю. Могу ответить про продажи, оплаты, пробные, посещаемость, продления, учеников и мерч или дать совет.'
     try {
-      const a = await askAi(t, prev.current).catch((e: Error) => e)
+      const a = await askAi(t, prev.current, chat.current).catch((e: Error) => e)
       if (a instanceof Error) {
         // без ИИ: готовый вопрос по ключевым словам
         const q = qs.find((x) => x.keys.test(t))
         const r = q && (await q.run(me))
         say(r ? { ...r, text: `${a.message}, отвечаю готовым вопросом «${q.q}». ${r.text}` } : { text: `${a.message}. Нажмите готовый вопрос ниже.` })
+      } else if (a.advice) {
+        prev.current = a
+        chat.current = [...chat.current, { who: 'u' as const, text: t }, { who: 'b' as const, text: a.advice }].slice(-6)
+        add({ who: 'b', text: a.advice, advice: true })
+        speak(a.advice)
       } else {
         if (a.topic !== 'unknown') prev.current = a
         const q = qs.find((x) => x.topic === a.topic)
@@ -313,6 +319,7 @@ export default function Helper() {
               {msgs.map((m, i) => (
                 <div key={i} className={'hm ' + m.who}>
                   {m.text}
+                  {m.advice && <small className="muted block">Совет ИИ, не данные CRM</small>}
                   {talking && m.who === 'b' && i === msgs.length - 1 && (
                     <div className="helper-say">
                       <span className="helper-bars" aria-hidden="true"><i /><i /><i /><i /><i /></span>
