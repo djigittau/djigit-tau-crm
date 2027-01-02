@@ -6,7 +6,7 @@ import { money, must, act, useLoad, initials } from './lib/ui'
 import { today, thisMonth } from './lib/refs'
 import { loadPlans } from './pages/Reminders'
 import { loadAbsent } from './pages/Absent'
-import { canListen, hush, listen, speak as speakAloud } from './lib/voice'
+import { canListen, hush, listen, speak as speakAloud, unlock } from './lib/voice'
 import { answer, askAi, names, first, plural, DENY, type Answer, type Prev, type Turn } from './helperTopics'
 
 // Помощник (23.12): золотая кнопка с орлом у директора, управляющего, админа. Готовые вопросы работают без ИИ;
@@ -195,11 +195,16 @@ export default function Helper() {
   const [heard, setHeard] = useState<string | null>(null) // не null — слушаем
   const mic = useRef<ReturnType<typeof listen> | null>(null)
   const [talking, setTalking] = useState(false)
-  const speak = (t: string) => {
-    if (!voice || !openNow.current) return
+  const [silent, setSilent] = useState(false) // голос не начался
+  const read = (t: string) => {
     setTalking(true)
-    speakAloud(t, () => setTalking(false))
+    setSilent(false)
+    speakAloud(t, (ok) => {
+      setTalking(false)
+      setSilent(!ok)
+    })
   }
+  const speak = (t: string) => { if (voice && openNow.current) read(t) }
   const openNow = useRef(open)
   useEffect(() => {
     openNow.current = open
@@ -221,6 +226,7 @@ export default function Helper() {
   const say = (a: Answer) => { add({ who: 'b', ...a }); speak(a.text) }
   async function ask(q: Q, asked = q.q) {
     if (busy) return
+    if (voice) unlock()
     setBusy(true)
     prev.current = q.like ? { topic: q.like, from: today(), to: today() } : null
     add({ who: 'u', text: asked })
@@ -251,6 +257,7 @@ export default function Helper() {
       return
     }
     if (!t || t.startsWith('/') || busy) return
+    if (voice) unlock()
     setText('')
     const ready = qs.find((x) => x.q === t)
     if (ready) return ask(ready)
@@ -325,6 +332,12 @@ export default function Helper() {
                       <span className="helper-bars" aria-hidden="true"><i /><i /><i /><i /><i /></span>
                       Говорю…
                       <button className="link" onClick={() => { hush(); setTalking(false) }}>Остановить</button>
+                    </div>
+                  )}
+                  {!talking && !busy && i > 0 && m.who === 'b' && i === msgs.length - 1 && (
+                    <div className="helper-say">
+                      {silent && <span>Голос не запустился</span>}
+                      <button className="link" onClick={() => read(m.text)}>Прослушать</button>
                     </div>
                   )}
                   {m.link && (
